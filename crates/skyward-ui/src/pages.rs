@@ -101,6 +101,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Restore => restore(cx),
         Screen::RestoreBackup => restore_backup(cx),
         Screen::BackupJob => backup_job(cx),
+        Screen::Apps => apps(cx),
         Screen::Advanced => advanced(cx),
         Screen::Files => files(cx),
         Screen::FileInfo => file_info(cx),
@@ -2317,6 +2318,7 @@ pub fn home(cx: &Ctx) -> Frame {
         Row::new(l.pick(texts::page::RESTORE)).icon(PURPLE, Icon::Restore),
         Row::new(l.pick(texts::page::MOUNT)).icon(SLATE, Icon::Mount),
         Row::new(l.pick(texts::page::DECRYPT)).icon(BLUE, Icon::Lock).trail(Trail::Value(fmt::data(l, &cx.state.data))),
+        Row::new(l.pick(APPS_TITLE)).icon(PURPLE, Icon::Layers),
     ]);
     out.extend(hits(&tools.rows, &[
         Action::Open(Screen::Install),
@@ -2324,6 +2326,7 @@ pub fn home(cx: &Ctx) -> Frame {
         Action::Open(Screen::Restore),
         Action::Open(Screen::Mount),
         Action::Open(Screen::Decrypt),
+        Action::Open(Screen::Apps),
     ]));
     y = tools.bottom + t.m.card_gap;
     let target = l.pick(REBOOT_TARGETS[cx.state.reboot].0);
@@ -3937,14 +3940,39 @@ pub fn backup_job(cx: &Ctx) -> Frame {
     Frame { back: job.outcome.is_some(), ..Frame::new(t, fit(c, t, y), out, title, top) }
 }
 
-const DESKTOP_APPS_TITLE: Text = tri("桌面应用", "桌面應用", "Desktop apps");
+const APPS_TITLE: Text = tri("应用", "應用", "Apps");
 
-/// Tools for the experienced: the recovery's own tools, then the apps the
-/// desktop carries. The second list is the desktop's own apps less the two
-/// that open pages already named above — the recovery and the files — so
-/// the two lists never offer the same thing twice. What each row opens is
-/// what its icon on the desktop opens, including the ones not built yet,
-/// which answer by stopping rather than by opening an empty page.
+/// Every app the desktop carries, in one list. The home page's apps row
+/// opens this page; a touch on a row opens the page that app's icon on the
+/// desktop would open, including the ones not built yet, which answer by
+/// stopping rather than by opening an empty page. Unlike the list the
+/// advanced page used to carry, nothing is left out: this page is where
+/// all of them are named, including the recovery and the files.
+pub fn apps(cx: &Ctx) -> Frame {
+    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = t.m.content_top;
+    let rows: Vec<Row> = DESKTOP_APPS
+        .iter()
+        .map(|app| Row::new(l.pick(app.name)).icon(app.color, app.icon))
+        .collect();
+    let list = widgets::list(&mut c, t, f, top, &rows);
+    let opens: Vec<Action> = DESKTOP_APPS
+        .iter()
+        .map(|app| match app.opens {
+            Opens::Page(screen) => Action::Open(screen),
+            Opens::NotYet(tag) => Action::NotReady(tag),
+        })
+        .collect();
+    out.extend(hits(&list.rows, &opens));
+
+    Frame::new(t, fit(c, t, list.bottom), out, l.pick(APPS_TITLE), top)
+}
+
+/// Tools for the experienced: files, a terminal, the logs, the partitions
+/// and the update. The apps the desktop carries have a page of their own
+/// now, opened from the home page.
 pub fn advanced(cx: &Ctx) -> Frame {
     let (t, f, l) = (cx.t, cx.f, cx.state.lang);
     let mut c = long_page(cx);
@@ -3967,24 +3995,7 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Action::Open(Screen::Update),
     ]));
 
-    let y = widgets::section(&mut c, t, f, tools.bottom, l.pick(DESKTOP_APPS_TITLE));
-    let rows: Vec<Row> = DESKTOP_APPS
-        .iter()
-        .filter(|app| !matches!(app.opens, Opens::Page(Screen::Home | Screen::Files)))
-        .map(|app| Row::new(l.pick(app.name)).icon(app.color, app.icon))
-        .collect();
-    let apps = widgets::list(&mut c, t, f, y, &rows);
-    let opens: Vec<Action> = DESKTOP_APPS
-        .iter()
-        .filter(|app| !matches!(app.opens, Opens::Page(Screen::Home | Screen::Files)))
-        .map(|app| match app.opens {
-            Opens::Page(screen) => Action::Open(screen),
-            Opens::NotYet(tag) => Action::NotReady(tag),
-        })
-        .collect();
-    out.extend(hits(&apps.rows, &opens));
-
-    Frame::new(t, fit(c, t, apps.bottom), out, l.pick(texts::page::ADVANCED), top)
+    Frame::new(t, fit(c, t, tools.bottom), out, l.pick(texts::page::ADVANCED), top)
 }
 
 /// Giving the data partition's files the SELinux labels the installed

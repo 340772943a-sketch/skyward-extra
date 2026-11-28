@@ -167,6 +167,10 @@ pub enum Screen {
     RestoreBackup,
     /// Backing up or restoring under way, and how it ended.
     BackupJob,
+    /// The apps the desktop carries, gathered in one list: the home page's
+    /// apps row opens it, and a touch on a row opens the page that app's
+    /// icon on the desktop would open.
+    Apps,
     /// Tools for the experienced: files, a terminal, the logs.
     Advanced,
     Files,

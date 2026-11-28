@@ -1203,18 +1203,21 @@ mod tests {
         assert_eq!(tags, ["browser", "weather"]);
     }
 
+    fn page_actions(app: &mut App, f: &Fonts, i: &DeviceInfo) -> Vec<Action> {
+        // A page may carry hits that are not links to another page: only
+        // the opens and the not-yets say what this list holds.
+        app.frame(f, i).hits.iter().map(|h| h.action)
+            .filter(|a| matches!(a, Action::Open(_) | Action::NotReady(_)))
+            .collect()
+    }
+
     #[test]
-    fn advanced_lists_the_desktop_apps_but_not_the_two_it_already_opens() {
+    fn apps_lists_every_desktop_app_and_advanced_carries_only_its_tools() {
         let (f, i) = (fonts(), info());
-        let mut app = App::new(Screen::Advanced, W, H, PPD);
-        let opens: Vec<Action> = app.frame(&f, &i).hits.iter().map(|h| h.action).collect();
-        // The recovery and the files are already rows of the tools above:
-        // the second list carries the other six, and nothing twice.
-        let apps: Vec<Action> = opens.iter().copied().filter(|a| {
-            matches!(a, Action::Open(Screen::Clock | Screen::Calculator | Screen::Music | Screen::Tasks | Screen::Store))
-                || matches!(a, Action::NotReady(_))
-        }).collect();
-        assert_eq!(apps, [
+        let mut app = App::new(Screen::Apps, W, H, PPD);
+        assert_eq!(page_actions(&mut app, &f, &i), [
+            Action::Open(Screen::Home),
+            Action::Open(Screen::Files),
             Action::Open(Screen::Clock),
             Action::Open(Screen::Calculator),
             Action::Open(Screen::Music),
@@ -1222,23 +1225,40 @@ mod tests {
             Action::Open(Screen::Tasks),
             Action::NotReady("weather"),
             Action::Open(Screen::Store),
-        ]);
-        assert_eq!(opens.iter().filter(|&&a| a == Action::Open(Screen::Home)).count(), 0);
-        assert_eq!(opens.iter().filter(|&&a| a == Action::Open(Screen::Files)).count(), 1, "files stays once, with the tools");
+        ], "all nine desktop apps are here, including the recovery and the files");
+
+        let mut advanced = App::new(Screen::Advanced, W, H, PPD);
+        assert_eq!(page_actions(&mut advanced, &f, &i), [
+            Action::Open(Screen::Files),
+            Action::Open(Screen::Terminal),
+            Action::Open(Screen::Relabel),
+            Action::Open(Screen::Filesystems),
+            Action::Open(Screen::Logs),
+            Action::Open(Screen::Update),
+        ], "the advanced page no longer carries the desktop apps");
     }
 
     #[test]
-    fn an_app_in_advanced_opens_the_page_its_desktop_icon_opens() {
+    fn home_has_a_row_that_opens_the_apps_page() {
         let (f, i) = (fonts(), info());
-        let mut app = App::new(Screen::Advanced, W, H, PPD);
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        assert!(page_actions(&mut app, &f, &i).contains(&Action::Open(Screen::Apps)), "home carries the apps row");
+        tap(&mut app, &f, &i, Action::Open(Screen::Apps));
+        assert_eq!(app.screen(), Screen::Apps);
+    }
+
+    #[test]
+    fn an_app_in_apps_opens_the_page_its_desktop_icon_opens() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Apps, W, H, PPD);
         tap(&mut app, &f, &i, Action::Open(Screen::Clock));
         assert_eq!(app.screen(), Screen::Clock);
     }
 
     #[test]
-    fn a_desktop_app_not_built_yet_stops_from_advanced_too() {
+    fn a_desktop_app_not_built_yet_stops_from_apps_too() {
         let (f, i) = (fonts(), info());
-        let mut app = App::new(Screen::Advanced, W, H, PPD);
+        let mut app = App::new(Screen::Apps, W, H, PPD);
         let fx = tap(&mut app, &f, &i, Action::NotReady("browser"));
         assert!(matches!(fx.as_slice(), [Effect::Stop { code: NOT_READY, reason: Some(tag) }] if *tag == "browser"));
     }

@@ -196,7 +196,8 @@ pub(super) fn scroll_to(app: &mut App, f: &Fonts, to: f32, now: u64) {
     assert!((app.top().1 - to).abs() < 0.01, "{} {to}", app.top().1);
 }
 
-/// A screen the home page's rows fit on with a little room to spare.
+/// A screen used to check that the home page scrolls its last row into
+/// view: the page runs past it, and the scroll brings the row back.
 pub(super) const SNUG: u32 = 3000;
 
 /// The installing page, opened from the install page, with the
