@@ -164,6 +164,41 @@ type MountShot<'a> = (&'a str, bool, &'a DeviceInfo, Option<MountFailure>, &'a [
 /// File name, page, dark theme, and what to set before the page is drawn.
 type PageShot<'a> = (&'a str, Screen, bool, &'a dyn Fn(&mut App));
 
+/// The arrangement as a page someone has been busy with: two groups of their
+/// own, the first holding two entries dragged off the tools card, the second
+/// empty, and the card the code gives WLAN and 双系统 emptied by taking both
+/// off the page — that card then holds only its drop row and its 删除分组.
+fn arrange_many(app: &mut App) {
+    for id in ["wlan", "systems"] {
+        app.state.home.hide(id);
+    }
+    let made = app.state.home.new_group();
+    let at = app.state.home.groups.iter().position(|g| g.id == made).expect("the group just made");
+    app.state.home.move_to("install", at, None);
+    app.state.home.move_to("decrypt", at, None);
+    app.state.home.new_group();
+}
+
+/// The arrangement gathered into one group: every entry put in the group
+/// 设置 stands in, then each group left empty taken away. What stands is the
+/// last group, which keeps no 删除分组.
+fn arrange_one(app: &mut App) {
+    let page = &mut app.state.home;
+    let ids: Vec<String> = page.groups.iter().flat_map(|g| g.items.iter().map(|i| i.id.clone())).collect();
+    let to = page.group_of("settings").expect("设置 stands in a group");
+    for id in &ids {
+        page.move_to(id, to, None);
+    }
+    let mut k = 0;
+    while k < page.groups.len() {
+        if page.groups[k].items.is_empty() && page.can_del_group(k) {
+            page.del_group(k);
+        } else {
+            k += 1;
+        }
+    }
+}
+
 /// Where the shots go: the first argument when it names a directory, else the
 /// workspace's `skyward-preview/` baked in through `SWEX_PREVIEW_OUT` at build
 /// time, else `./preview-out`.
@@ -1004,7 +1039,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 189] = [
+    let pages: [PageShot; 199] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -1155,6 +1190,42 @@ fn main() -> Result<()> {
         ("49-apps-dark", Screen::Apps, true, &|_| {}),
         ("49-plugins-light", Screen::Plugins, false, &|_| {}),
         ("49-plugins-dark", Screen::Plugins, true, &|_| {}),
+        ("49-arrange-light", Screen::HomeArrange, false, &|_| {}),
+        ("49-arrange-dark", Screen::HomeArrange, true, &|_| {}),
+        // A group standing empty: WLAN and 双系统 taken off the page, so the
+        // card the code gave them holds only 「移动选项至此」 and, with two
+        // groups still on the page, its 删除分组.
+        ("49-arrange-empty-light", Screen::HomeArrange, false, &|app| {
+            for id in ["wlan", "systems"] {
+                app.state.home.hide(id);
+            }
+        }),
+        ("49-arrange-empty-dark", Screen::HomeArrange, true, &|app| {
+            for id in ["wlan", "systems"] {
+                app.state.home.hide(id);
+            }
+        }),
+        // Two groups of one's own: the first holding two entries dragged off
+        // the tools card, the second still empty and so only a place to drop
+        // into and a way to take it away again.
+        ("49-arrange-many-light", Screen::HomeArrange, false, &|app| arrange_many(app)),
+        ("49-arrange-many-dark", Screen::HomeArrange, true, &|app| arrange_many(app)),
+        // Everything gathered into one group and the rest taken away: the
+        // page's last group, which keeps no 删除分组 of its own.
+        ("49-arrange-one-light", Screen::HomeArrange, false, &|app| arrange_one(app)),
+        ("49-arrange-one-dark", Screen::HomeArrange, true, &|app| arrange_one(app)),
+        // The page that puts back what the arrangement leaves out, shown
+        // with three entries taken off the page.
+        ("49-add-light", Screen::HomeAdd, false, &|app| {
+            for id in ["install", "decrypt", "apps"] {
+                app.state.home.hide(id);
+            }
+        }),
+        ("49-add-dark", Screen::HomeAdd, true, &|app| {
+            for id in ["install", "decrypt", "apps"] {
+                app.state.home.hide(id);
+            }
+        }),
         ("49-advanced-light", Screen::Advanced, false, &|_| {}),
         ("50-files-light", Screen::Files, false, &|app| app.set_files("/".into(), Ok(sample_root()), LISTED)),
         ("51-files-dark", Screen::Files, true, &|app| app.set_files("/".into(), Ok(sample_root()), LISTED)),
@@ -1896,6 +1967,78 @@ fn main() -> Result<()> {
         eprintln!("{} of the moments were not drawn: {}", missed.len(), missed.join(", "));
     }
 
+    // The card the arrangement's reset brings up: the page is taken down to
+    // its foot, the last row tapped, and the stock sheet given time to rise.
+    // Both themes, since the card is the same one the timer and the power
+    // menu use and has to read on either ground.
+    for dark in [false, true] {
+        let mut app = on_wallpaper(Screen::HomeArrange, App::new(Screen::HomeArrange, w, h, ppd));
+        app.state.lang = lang;
+        app.state.data = Data::Open;
+        app.set_screen_corners(cfg.display.corner_radius as f32);
+        app.state.dark = dark;
+        app.frame(&fonts, &info);
+        // The page runs past the panel, so the foot is reached by pulling it
+        // up twice: the second pull rests on the last row.
+        drag(&mut app, &fonts, 2100.0, 900.0);
+        drag(&mut app, &fonts, 2100.0, 900.0);
+        finger_on_scrolled(&mut app, &fonts, &info, Action::AskResetHome, 4_000);
+        app.touch(Touch::Up, &fonts, 4_060);
+        for ms in (4_060..=4_400).step_by(16) {
+            app.tick(ms);
+        }
+        app.tick(4_400);
+        let mut c = Canvas::new(w, h);
+        app.compose(&mut c, &fonts, &info, CLOCK, &shot_date(), 4_400);
+        let theme = if dark { "dark" } else { "light" };
+        let path = out.join(format!("49-reset-{theme}.png"));
+        write_png(&path, &c)?;
+    }
+
+    // An entry in hand: pressed on long enough to be taken up, then carried
+    // — down onto the system card, and up the tools card it came from — the
+    // finger still down. The row leaves the list while it is carried, so the
+    // rows close up under it, and the page marks the place it would land in.
+    for (from, to, tag) in [("install", "wipe", "across"), ("restore", "install", "same-group")] {
+        for dark in [false, true] {
+            let mut app = on_wallpaper(Screen::HomeArrange, App::new(Screen::HomeArrange, w, h, ppd));
+            app.state.lang = lang;
+            app.state.data = Data::Open;
+            app.set_screen_corners(cfg.display.corner_radius as f32);
+            app.state.dark = dark;
+            app.frame(&fonts, &info);
+            // Taken down a little, so the tools card the entry comes from and
+            // the system card it is carried to are both in sight.
+            drag(&mut app, &fonts, 2_100.0, 1_500.0);
+            let at = |app: &mut App, id: &'static str| {
+                let hits = &app.frame(&fonts, &info).hits;
+                let rect = hits
+                    .iter()
+                    .find(|h| matches!(&h.action, Action::GrabHome { id: held, .. } if *held == id))
+                    .expect("the entry is on the page")
+                    .rect;
+                let (x, y) = rect.centre();
+                (x, y - app.scrolled())
+            };
+            let (x, y) = at(&mut app, from);
+            app.touch(Touch::Down(x, y), &fonts, 2_000);
+            for ms in (2_000..=2_500).step_by(16) {
+                app.tick(ms);
+            }
+            // Drawn once with the finger still, so the row's own copy is kept
+            // for the frame that carries it off the page.
+            app.compose(&mut Canvas::new(w, h), &fonts, &info, CLOCK, &shot_date(), 2_500);
+            let (_, ty) = at(&mut app, to);
+            app.touch(Touch::Move(x, ty), &fonts, 2_520);
+            app.tick(2_520);
+            let mut c = Canvas::new(w, h);
+            app.compose(&mut c, &fonts, &info, CLOCK, &shot_date(), 2_520);
+            let theme = if dark { "dark" } else { "light" };
+            let path = out.join(format!("49-arrange-drag-{tag}-{theme}.png"));
+            write_png(&path, &c)?;
+        }
+    }
+
     // A pull at the foot let go hard, drawn with the clock running in order:
     // the finger takes the page up a tenth of the screen, carries on the last
     // stretch in one frame — that is what the throw reads its speed from —
@@ -2176,6 +2319,16 @@ fn finger_on(app: &mut App, f: &Fonts, info: &DeviceInfo, action: Action, at: u6
     };
     let (x, y) = rect.centre();
     app.touch(Touch::Down(x, y), f, at);
+}
+
+/// The same, on a page scrolled down to it: the control is found at its
+/// place on the page, then that many pixels of scroll are taken off, so the
+/// finger lands where the row is drawn rather than where it would be on a
+/// page not scrolled at all.
+fn finger_on_scrolled(app: &mut App, f: &Fonts, info: &DeviceInfo, action: Action, at: u64) {
+    let rect = app.frame(f, info).hits.iter().find(|h| h.action == action).expect("the control is on the page").rect;
+    let (x, y) = rect.centre();
+    app.touch(Touch::Down(x, y - app.scrolled()), f, at);
 }
 
 /// Tap each of `keys` on the page's keyboard, 120 ms apart from `from`;

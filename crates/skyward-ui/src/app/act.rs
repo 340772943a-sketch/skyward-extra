@@ -325,6 +325,17 @@ impl App {
                 }
                 self.refresh();
             }
+            // The arrangement's reset asks for a word in a card, as the
+            // power menu's choices do: the card's key does the work, and
+            // the one beside it leaves everything as it was.
+            Action::AskResetHome => {
+                let body = l.pick(texts::arrange::RESET_ASK).to_string();
+                let rows = vec![vec![
+                    (texts::common::CANCEL, Action::SheetCancel),
+                    (texts::arrange::RESET, Action::Confirm(Confirm::ResetHome)),
+                ]];
+                self.show_sheet(texts::arrange::RESET, body, rows, now);
+            }
             Action::Confirm(_) => self.say(l.pick(texts::toast::SLIDE_RIGHT), now),
             Action::Slider(_) | Action::Pattern => {}
             Action::Sideload => match self.state.install {
@@ -808,6 +819,42 @@ impl App {
             // Nothing to do, and nothing to say about it: the press has
             // already shown under the finger, which is all this control
             // promises until the page behind it exists.
+            // A new group stands at the end of the page, empty, and the file
+            // is written at once so a phone put down here keeps it.
+            Action::NewHomeGroup => {
+                self.state.home.new_group();
+                self.refresh();
+                return vec![Effect::SaveHome];
+            }
+            // An entry taken and let go without moving stays where it is;
+            // only a long hold moves it.
+            Action::GrabHome { .. } | Action::DropHome { .. } => {}
+            // Out of sight, the entry keeps its place in the arrangement,
+            // and the file is written at once as for a new group. 设置 stays
+            // on the page — the recovery's own way in has to be there — so
+            // the page gives it no remove to touch, and one asked for here
+            // is turned away all the same.
+            Action::RemoveHome { id } => {
+                if id == "settings" {
+                    return Vec::new();
+                }
+                self.state.home.hide(id);
+                self.refresh();
+                return vec![Effect::SaveHome];
+            }
+            Action::ShowHome { id } => {
+                self.state.home.show(id);
+                self.refresh();
+                return vec![Effect::SaveHome];
+            }
+            // A group the page made can go once it stands empty; what it
+            // held, if anything, is left where the code keeps the like.
+            Action::DeleteGroup { at } => {
+                if self.state.home.del_group(at) {
+                    self.refresh();
+                    return vec![Effect::SaveHome];
+                }
+            }
             Action::Idle => {}
         }
         Vec::new()
@@ -1016,6 +1063,13 @@ impl App {
                 _ => self.say(l.pick(texts::slot::UNREADABLE), now),
             },
             Confirm::FactoryReset => fx.push(Effect::FactoryReset),
+            // The page starts over from what the code lists, and its file is
+            // taken away so the next start finds the same page.
+            Confirm::ResetHome => {
+                self.state.home = crate::rechome::Rechome::of(&crate::rechome::HOME_ENTRIES);
+                fx.push(Effect::RemoveHome);
+                self.refresh();
+            }
             Confirm::Merge => {
                 if self.state.update == Standing::Waiting {
                     self.state.update = Standing::Merging(0.0);
@@ -1277,5 +1331,79 @@ mod tests {
         let mut app = App::new(Screen::Apps, W, H, PPD);
         let fx = tap(&mut app, &f, &i, Action::NotReady("browser"));
         assert!(matches!(fx.as_slice(), [Effect::Stop { code: NOT_READY, reason: Some(tag) }] if *tag == "browser"));
+    }
+
+    #[test]
+    fn the_arrangement_opens_from_personalization_and_adds_a_group() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Personalization, W, H, PPD);
+        tap(&mut app, &f, &i, Action::Open(Screen::HomeArrange));
+        assert_eq!(app.screen(), Screen::HomeArrange);
+        let fx = tap(&mut app, &f, &i, Action::NewHomeGroup);
+        assert_eq!(fx, vec![Effect::SaveHome], "the new group is written at once");
+        assert_eq!(app.state.home.groups.last().map(|g| g.id.as_str()), Some("g1"), "one past the groups the stock page keeps");
+    }
+
+    #[test]
+    fn an_entry_held_and_pulled_goes_where_it_is_let_go() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::HomeArrange, W, H, PPD);
+        let (x, y) = spot(&mut app, &f, &i, Action::GrabHome { id: "install", group: 1, at: 0 });
+        assert_eq!(app.state.home_held, None, "nothing is in hand until one is held");
+        app.touch(Touch::Down(x, y), &f, 0);
+        assert!(app.tick(LONG_PRESS_MS).contains(&Effect::Haptic), "held long enough, it is in hand");
+        assert_eq!(app.state.home_held.map(|held| held.to), Some((1, 0)), "the mark starts over the place it stands in");
+        let (_, to) = spot(&mut app, &f, &i, Action::GrabHome { id: "wipe", group: 2, at: 0 });
+        app.touch(Touch::Move(x, to), &f, LONG_PRESS_MS + 16);
+        assert_eq!(app.state.home_held.map(|held| held.to), Some((2, 0)), "the mark follows the finger onto the other card");
+        assert_eq!(app.state.home.group_of("install"), Some(1), "it stays where it was until let go");
+        let fx = app.touch(Touch::Up, &f, LONG_PRESS_MS + 32);
+        assert!(fx.contains(&Effect::SaveHome), "put down, the arrangement is written");
+        assert_eq!(app.state.home.group_of("install"), Some(2), "and stands where it was let go");
+        assert_eq!(app.state.home_held, None, "let go, there is no mark");
+    }
+
+    #[test]
+    fn an_entry_taken_off_the_page_is_put_back_where_it_stood() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::HomeArrange, W, H, PPD);
+        let hidden = |app: &App, id: &'static str| {
+            app.state.home.groups.iter().flat_map(|g| &g.items).any(|it| it.id == id && it.hidden)
+        };
+        let fx = tap(&mut app, &f, &i, Action::RemoveHome { id: "install" });
+        assert_eq!(fx, vec![Effect::SaveHome], "out of sight is written at once");
+        assert!(hidden(&app, "install"), "the entry is left out of the page");
+        assert_eq!(app.state.home.group_of("install"), Some(1), "and keeps the place it held");
+        tap(&mut app, &f, &i, Action::Open(Screen::HomeAdd));
+        assert_eq!(app.screen(), Screen::HomeAdd, "the page lists what is left out");
+        let fx = tap(&mut app, &f, &i, Action::ShowHome { id: "install" });
+        assert_eq!(fx, vec![Effect::SaveHome], "put back, it is written at once");
+        assert!(!hidden(&app, "install"));
+        assert_eq!(app.state.home.group_of("install"), Some(1), "back in the group it stood in");
+    }
+
+    #[test]
+    fn a_group_made_on_the_page_is_taken_away_from_it() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::HomeArrange, W, H, PPD);
+        let at = app.state.home.groups.len();
+        app.state.home.new_group();
+        app.refresh();
+        let fx = tap(&mut app, &f, &i, Action::DeleteGroup { at });
+        assert_eq!(fx, vec![Effect::SaveHome], "gone, the arrangement is written at once");
+        assert_eq!(app.state.home.groups.len(), at, "the group made here is gone");
+        assert!(app.state.home.groups.iter().all(|g| g.id != "g1"));
+    }
+
+    #[test]
+    fn the_arrangement_is_put_back_once_the_card_is_answered() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::HomeArrange, W, H, PPD);
+        app.state.home.new_group();
+        tap(&mut app, &f, &i, Action::AskResetHome);
+        assert!(app.sheet.is_some(), "a card asks for a word over the page");
+        let fx = app.confirmed(Confirm::ResetHome, 1_000);
+        assert_eq!(fx, vec![Effect::RemoveHome], "the file is taken away");
+        assert_eq!(app.state.home, crate::rechome::Rechome::of(&crate::rechome::HOME_ENTRIES));
     }
 }

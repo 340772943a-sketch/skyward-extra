@@ -1708,6 +1708,11 @@ pub enum Trail<'a> {
     Value(&'a str),
     /// Right-aligned grey text with no chevron (read-only information).
     Text(&'a str),
+    /// A word in an outline at the row's end, a button of its own: 结束 on
+    /// the processes page, 移除 and 删除分组 on the arrangement page. The
+    /// row's own name stops short of it, and a touch finds it by
+    /// [`trail_button_rect`].
+    Button(&'a str),
     Switch(bool),
     Badge(&'a str),
     Check(bool),
@@ -1832,6 +1837,7 @@ fn layout(c: &Canvas, t: &Theme, f: &Fonts, r: &Row) -> Layout {
         Trail::Arrow => m.chevron_inset + m.chevron_w + m.value_gap,
         Trail::Value(_) => m.chevron_inset + m.chevron_w + m.value_gap * 2.0,
         Trail::Text(_) => m.inner + m.value_gap,
+        Trail::Button(s) => m.inner + pill_width(c, t, f, s) + m.value_gap,
         Trail::Switch(_) => m.inner + m.switch_w + m.value_gap,
         Trail::Badge(_) => m.inner + m.badge_w + m.value_gap,
         Trail::Check(_) => m.inner + m.dp(24.0) + m.value_gap,
@@ -1951,6 +1957,9 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
             lay.draw_value(c, t, f, chev_left - m.value_gap, cy, tone.value);
         }
         Trail::Text(_) => lay.draw_value(c, t, f, right - m.inner, cy, tone.value),
+        Trail::Button(s) => {
+            pill(c, t, f, right - m.inner, cy, s);
+        }
         Trail::Switch(on) => switch(c, t, right - m.inner, cy, on),
         Trail::Badge(s) => {
             let (bw, bh) = (m.badge_w, m.badge_h);
@@ -2088,6 +2097,54 @@ const ROUND_D: f32 = 25.3;
 const ROUND_MARK_W: f32 = 4.0;
 const ROUND_MARK_H: f32 = 7.5;
 const ROUND_MARK_STROKE: f32 = 1.7;
+/// The button a row can end in: 58 px wide as the tasks page measured its
+/// 结束, 26 px tall, with a word longer than that given the room it needs.
+const PILL_W: f32 = 58.0;
+const PILL_H: f32 = 26.0;
+
+/// The part of a row at its end that carries `text` as its trail, for a row
+/// whose end is touched on its own rather than as part of the row: what a
+/// "remove" at the end of an entry stands on. A row drawn with
+/// [`Trail::Text`] sets the words against its inner edge, so this is the
+/// room around them, a little wider than they are for a finger to land in.
+pub fn trail_text_rect(c: &Canvas, t: &Theme, f: &Fonts, row: Rect, text: &str) -> Rect {
+    let m = &t.m;
+    let right = m.w as f32 - m.margin;
+    let wide = c.text_width(&f.value, text, m.sub_px);
+    let pad = m.dp(12.0);
+    Rect::new(right - m.inner - wide - pad, row.y, wide + pad * 2.0, row.h)
+}
+
+/// How wide the button a [`Trail::Button`] draws comes out: the tasks page's
+/// 结束 measured at 58 px, and longer words given the room they need.
+pub fn pill_width(c: &Canvas, t: &Theme, f: &Fonts, label: &str) -> f32 {
+    let m = &t.m;
+    (c.text_width(&f.value, label, m.sub_px) + m.dp(24.0)).max(m.dp(PILL_W))
+}
+
+/// The outlined button a row ends in, its word in the value colour and its
+/// edge in the track's: 结束 on the processes page, 移除 and 删除分组 on the
+/// arrangement page. `right` is the button's own right edge; the rect it
+/// came out as is handed back, so the page can take a touch on it.
+pub fn pill(c: &mut Canvas, t: &Theme, f: &Fonts, right: f32, cy: f32, label: &str) -> Rect {
+    let m = &t.m;
+    let w = pill_width(c, t, f, label);
+    let h = m.dp(PILL_H);
+    let x = right - w;
+    c.stroke_round_rect(x, cy - h / 2.0, w, h, h / 2.0, m.dp(1.0), t.pal.track);
+    c.text_center(&f.value, label, x + w / 2.0, cy, m.sub_px, t.pal.value);
+    Rect::new(x, cy - h / 2.0, w, h)
+}
+
+/// Where the button at `row`'s end stands, for a page to take a touch on it:
+/// the pill itself, the row's height around it so a finger lands in it.
+pub fn trail_button_rect(c: &Canvas, t: &Theme, f: &Fonts, row: Rect, label: &str) -> Rect {
+    let m = &t.m;
+    let w = pill_width(c, t, f, label);
+    let right = m.w as f32 - m.margin - m.inner;
+    let h = m.dp(PILL_H);
+    Rect::new(right - w - m.dp(10.0), row.y, w + m.dp(20.0), row.h.max(h))
+}
 
 /// A flat settings card holding `rows`.
 pub fn list(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, rows: &[Row]) -> Block {

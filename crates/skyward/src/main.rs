@@ -29,6 +29,8 @@ mod pty;
 #[cfg(target_os = "android")]
 mod readings;
 #[cfg(target_os = "android")]
+mod rechome;
+#[cfg(target_os = "android")]
 mod relabel;
 #[cfg(target_os = "android")]
 mod secure;
@@ -36,6 +38,8 @@ mod secure;
 mod services;
 #[cfg(target_os = "android")]
 mod settings;
+#[cfg(target_os = "android")]
+mod stored;
 #[cfg(target_os = "android")]
 mod systems;
 #[cfg(target_os = "android")]

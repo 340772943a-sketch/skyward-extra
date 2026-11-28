@@ -445,6 +445,16 @@ impl App {
                 }
                 Drag::Waking => self.drag = Drag::Waking,
                 Drag::Held => self.drag = Drag::Held,
+                // A home-page entry held and moving: the place under the
+                // finger takes it if it is let go there. The page does not
+                // scroll while an entry is in hand.
+                Drag::Reorder { id, to, .. } => {
+                    let found = self.home_drop(x, y + scroll);
+                    let to = found.or(to);
+                    self.state.home_held = to.map(|to| HomeHeld { id, to });
+                    self.drag = Drag::Reorder { id, to, y };
+                    self.dirty = true;
+                }
                 Drag::Face { from } => {
                     self.tracker.add(now, x);
                     self.drag_face_swipe(from, x);
@@ -483,6 +493,17 @@ impl App {
                     fx.extend(self.act(a, now));
                 }
                 Drag::Press { x, y, action: None, .. } if self.screen() == Screen::Editor => self.place_caret(f, x, y + scroll),
+                // An entry put down takes the place it was let go over, and
+                // the arrangement is written at once.
+                Drag::Reorder { id, to, .. } => {
+                    if let Some((group, at)) = to {
+                        self.state.home.move_to(id, group, Some(at));
+                        self.refresh();
+                        fx.push(Effect::SaveHome);
+                    }
+                    self.state.home_held = None;
+                    self.dirty = true;
+                }
                 Drag::Face { .. } => {
                     // The faces settle on the one the finger pulled towards,
                     // or spring back to the one it came from. A last quick
@@ -641,6 +662,9 @@ impl App {
     /// turning under the finger: the tiles come along with it, and a
     /// darkening square left fading would soon stand off its tile.
     fn let_press_go(&mut self, now: u64) {
+        // Nothing is in hand any more, so the arrangement page has no mark
+        // to draw where an entry would land.
+        self.state.home_held = None;
         if let Some(p) = self.row_press {
             if now < p.rise {
                 self.row_press = None;

@@ -282,6 +282,23 @@ pub struct State {
     /// in the ramdisk's table. Also held ready for the picker to come.
     pub ring_sound: String,
     pub notification_sound: String,
+    /// The home page's arrangement: which entries are shown, in what order
+    /// and under which headings. Held here rather than read at every draw;
+    /// the page that changes it writes the file and keeps this in step.
+    pub home: crate::rechome::Rechome,
+    /// The entry in hand on the arrangement page and the place it would be
+    /// let go into. `None` when nothing is in hand; the page leaves the
+    /// entry out of the list while it is carried, so the rows close up
+    /// under the finger, and marks where it would land.
+    pub home_held: Option<HomeHeld>,
+}
+
+/// An entry taken up by a long hold: the name it is kept under, and the
+/// group and place on the page it would be let go into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HomeHeld {
+    pub id: &'static str,
+    pub to: (usize, usize),
 }
 
 impl Default for State {
@@ -397,6 +414,8 @@ impl Default for State {
             lock_wallpaper: String::new(),
             ring_sound: DEFAULT_RING.to_string(),
             notification_sound: DEFAULT_NOTIFICATION.to_string(),
+            home: crate::rechome::Rechome::of(&crate::rechome::HOME_ENTRIES),
+            home_held: None,
         }
     }
 }

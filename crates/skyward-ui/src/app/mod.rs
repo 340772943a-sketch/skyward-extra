@@ -174,6 +174,13 @@ pub enum Screen {
     /// Where the plugins will be listed once there are any. The home page's
     /// plugins row opens it, and for now it only says so.
     Plugins,
+    /// The home page's arrangement: its title, the groups of entries under
+    /// their headings, and the ways to add a group, put entries back or
+    /// start over.
+    HomeArrange,
+    /// The entries the arrangement leaves off the home page, to be put
+    /// back where they stand.
+    HomeAdd,
     /// Tools for the experienced: files, a terminal, the logs.
     Advanced,
     Files,
@@ -290,6 +297,9 @@ pub enum Confirm {
     RemoveSystem,
     /// Install the system the installer holds with the room chosen.
     InstallSystem,
+    /// Put the home page's arrangement back to what the code lists, and take
+    /// its file away.
+    ResetHome,
 }
 
 /// What a control does when touched.
@@ -456,6 +466,9 @@ pub enum Action {
     /// Ask to delete the entry the file page shows, or the backup the
     /// restore page shows; a swipe then confirms.
     AskDelete,
+    /// Ask to put the home page's arrangement back as the code makes it; a
+    /// card asks for a word, and its key does it.
+    AskResetHome,
     /// How to go on when a name is taken where an entry goes.
     Resolve(ClashChoice),
     /// Stop giving the data partition's files their labels.
@@ -504,6 +517,26 @@ pub enum Action {
     UpdateSkyward,
     /// Stop downloading the build.
     StopSkywardUpdate,
+    /// Add an empty group to the home page's arrangement, at its end.
+    NewHomeGroup,
+    /// Take hold of a home-page entry: held long enough it follows the
+    /// finger, and goes where it is let go. `group` is its group's place in
+    /// the arrangement and `at` its own place in that group.
+    GrabHome { id: &'static str, group: usize, at: usize },
+    /// A place on the page that takes an entry let go over it: the row an
+    /// empty group shows.
+    DropHome { group: usize, at: usize },
+    /// Take an entry off the home page without taking it out of the
+    /// arrangement: it keeps its place, out of sight until the page that
+    /// lists what is left out puts it back.
+    RemoveHome { id: &'static str },
+    /// Put an entry back on the home page, where it stands in the
+    /// arrangement.
+    ShowHome { id: &'static str },
+    /// Take a group the page made away, the entries it held going to the
+    /// group the code keeps for entries without one. A group the code keeps
+    /// is not taken away.
+    DeleteGroup { at: usize },
     /// A control whose work is not wired up yet; touching it says so.
     Unavailable(&'static str),
     /// A control drawn where it belongs but with nothing behind it yet: the
@@ -575,6 +608,11 @@ pub enum Effect {
     /// as strong as the phone's own system plays them whatever the
     /// vibration settings say.
     Ticks,
+    /// Write the home page's arrangement into its file, as it now stands.
+    SaveHome,
+    /// Take the home page's arrangement file away, so the page starts
+    /// afresh from what the code lists.
+    RemoveHome,
     /// Read the wallpaper named `key` from the ramdisk and draw the desk
     /// with it, or the lock when `desk` is false. The picture is the
     /// runtime's to decode, so the pages only carry the name.
@@ -819,6 +857,10 @@ enum Drag {
     /// A press held long enough to have done its work; nothing it does
     /// counts until it lifts.
     Held,
+    /// A home-page entry held and now moving with the finger: `id` is the
+    /// entry, `y` the height on the panel the finger holds it at, and `to`
+    /// the group and place it would take if let go where the finger is.
+    Reorder { id: &'static str, to: Option<(usize, usize)>, y: f32 },
     Scroll {
         last: f32,
     },
@@ -1875,6 +1917,14 @@ impl App {
         self.top().0
     }
 
+    /// How far the page on top is scrolled down, in pixels: the amount the
+    /// page's own heights are drawn short by. A page's controls are found
+    /// at their place on the page, so a hand reaching one scrolled into
+    /// sight takes this off first.
+    pub fn scrolled(&self) -> f32 {
+        self.top().1
+    }
+
     /// The applications the tasks page lists, handed over whole: the ones
     /// the system has opened. A list read off the phone replaces the demo
     /// one here, and the page drawing it does not change.
@@ -1911,6 +1961,17 @@ impl App {
     /// something on the lit screen moves on its own, a frame on while the
     /// backlight eases, else when a shown message should disappear or the
     /// panel should dim or go off.
+    /// The group and place on the home page's arrangement at `y` on the
+    /// page: the row there, or the row an empty group shows, takes the entry
+    /// let go over it.
+    fn home_drop(&self, x: f32, y: f32) -> Option<(usize, usize)> {
+        let frame = self.frame.as_ref()?;
+        frame.hits.iter().find_map(|hit| match hit.action {
+            Action::GrabHome { group, at, .. } | Action::DropHome { group, at } => hit.rect.contains(x, y).then_some((group, at)),
+            _ => None,
+        })
+    }
+
     pub fn deadline(&self, now: u64) -> Option<u64> {
         let sliding =
             matches!(self.button, Some((_, Press::Slide { .. }))) && self.state.confirm < 1.0;
@@ -2228,6 +2289,23 @@ impl App {
         {
             self.drag = Drag::Held;
             fx.extend(self.held_entry(i));
+        }
+        // A home-page entry held long enough leaves its place and follows
+        // the finger, to be put down where it is let go.
+        if let Drag::Press {
+            action: Some(Action::GrabHome { id, group, at }),
+            at: pressed,
+            ..
+        } = self.drag
+            && now >= pressed + LONG_PRESS_MS
+        {
+            // It starts over the place it stands in, so the page has a mark
+            // to draw before the finger has moved anywhere.
+            let y = self.row_press.map_or(0.0, |p| p.rect.y + p.rect.h / 2.0);
+            self.drag = Drag::Reorder { id, to: Some((group, at)), y };
+            self.state.home_held = Some(HomeHeld { id, to: (group, at) });
+            self.dirty = true;
+            fx.push(Effect::Haptic);
         }
         if let Some((
             key,

@@ -218,7 +218,11 @@ pub enum Service {
 }
 
 pub fn service(payload: &[u8]) -> Service {
-    let name = String::from_utf8_lossy(payload.trim_suffix(&[0])).into_owned();
+    let name = match payload.split_last() {
+        Some((&0, rest)) => String::from_utf8_lossy(rest),
+        _ => String::from_utf8_lossy(payload),
+    }
+    .into_owned();
     if let Some(args) = name.strip_prefix("sideload-host:") {
         return offered(args).map_or(Service::Other(name), Service::SideloadHost);
     }

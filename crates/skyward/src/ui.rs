@@ -1447,6 +1447,14 @@ impl<'a> Pages<'a> {
         let locale = request.locale.as_deref().or(info.locale.as_deref());
         let named = locale.map(Lang::for_locale).transpose()?;
         app.take_settings(kept.settings(), named);
+        // The home page's arrangement kept from the starts before; one that
+        // does not read, or is in a shape this version does not know, leaves
+        // the page as the code lists it. Entries the file does not place go
+        // to the group the page keeps, so one a later version adds shows.
+        if let Some(page) = crate::rechome::read()? {
+            app.state.home = page;
+        }
+        app.state.home.merged(&skyward_ui::rechome::HOME_ENTRIES);
         // The pictures come after the settings are back: a key kept from
         // last time wins, and with no key saved the names file's first entry
         // is the default. Changing that order changes the starting picture.
@@ -2784,6 +2792,19 @@ impl Pages<'_> {
             // carry its key, and the picture itself is read here where the
             // ramdisk is. One that will not open leaves the picture as it
             // was, rather than blanking the page.
+            // The home page's arrangement is kept as the page shows it. A
+            // file that cannot be written is the page's to report, rather
+            // than a failure that stops the recovery.
+            Effect::SaveHome => {
+                if let Err(e) = crate::rechome::write(&self.app.state.home) {
+                    self.app.report(&format!("{e:#}"), now);
+                }
+            }
+            Effect::RemoveHome => {
+                if let Err(e) = crate::rechome::remove() {
+                    self.app.report(&format!("{e:#}"), now);
+                }
+            }
             Effect::Wallpaper { desk, key } => {
                 if let Some(picture) = wallpaper(&key) {
                     if desk {

@@ -16,6 +16,7 @@ use crate::fmt::{self, Verb};
 use crate::font::Fonts;
 use crate::geom::Rect;
 use crate::lang::{same, tri, Lang, Text};
+use crate::rechome;
 use crate::search;
 use crate::term::{self, Term};
 use crate::texts;
@@ -103,6 +104,8 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::BackupJob => backup_job(cx),
         Screen::Apps => apps(cx),
         Screen::Plugins => plugins(cx),
+        Screen::HomeArrange => home_arrange(cx),
+        Screen::HomeAdd => home_add(cx),
         Screen::Advanced => advanced(cx),
         Screen::Files => files(cx),
         Screen::FileInfo => file_info(cx),
@@ -162,6 +165,7 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
         Confirm::SwitchSystem => (confirm::SWITCH_AND_REBOOT, false),
         Confirm::RemoveSystem => (confirm::REMOVE, true),
         Confirm::InstallSystem => (confirm::INSTALL, false),
+        Confirm::ResetHome => (texts::arrange::RESET, true),
     };
     (s.lang.pick(label), danger)
 }
@@ -795,8 +799,8 @@ fn process_face(c: &mut Canvas, cx: &Ctx, top: f32, out: &mut Vec<Hit>) -> f32 {
     let h = row_h * cx.tasks.len() as f32;
     c.fill_round_rect(m.margin, card, w, h, m.card_radius, t.pal.card);
 
-    let (bw, bh) = (m.dp(58.0), m.dp(26.0));
     let end = l.among("结束", "結束", "End");
+    let bw = widgets::pill_width(c, t, f, end);
     for (k, task) in cx.tasks.iter().enumerate() {
         let row = card + row_h * k as f32;
         let cy = row + row_h / 2.0;
@@ -809,13 +813,13 @@ fn process_face(c: &mut Canvas, cx: &Ctx, top: f32, out: &mut Vec<Hit>) -> f32 {
 
         // The word that would end it, in outline at the row's end; the name
         // and what stands under it stop short of it.
-        let bx = m.margin + w - m.inner - bw;
+        let right = m.margin + w - m.inner;
+        let bx = right - bw;
         let room = bx - name_x - m.dp(10.0);
         c.text_top(&f.heading, l.pick(task.name), name_x, cy - m.dp(19.0), m.row_title_px, t.pal.text, Some(room));
         c.text_top(&f.value, &task.line(l), name_x, cy + m.dp(2.0), m.sub_px, t.pal.subtitle, Some(room));
 
-        c.stroke_round_rect(bx, cy - bh / 2.0, bw, bh, bh / 2.0, m.dp(1.0), t.pal.track);
-        c.text_center(&f.value, end, bx + bw / 2.0, cy, m.sub_px, t.pal.value);
+        widgets::pill(c, t, f, right, cy, end);
         out.push(Hit { rect: Rect::new(bx - m.dp(10.0), row, bw + m.dp(20.0), row_h), action: Action::EndTask(k) });
 
         // A hairline between one row and the next, and none under the last.
@@ -2237,6 +2241,176 @@ pub fn clock_sounds(cx: &Ctx) -> Frame {
     Frame::new(t, fit(c, t, list.bottom), out, l.pick(TIMER_SOUND_ROW), top)
 }
 
+/// One entry the home page can show, by the name its place is kept under in
+/// the page's arrangement.
+struct HomeEntry {
+    id: &'static str,
+    title: &'static str,
+    icon: (Rgba, Icon),
+    trail: HomeTrail,
+    action: Option<Action>,
+}
+
+/// What an entry says at its end, held as its own words so the entry
+/// outlives the page drawn from it.
+enum HomeTrail {
+    Arrow,
+    Value(String),
+}
+
+impl HomeEntry {
+    fn row(&self) -> Row<'_> {
+        let row = Row::new(self.title).icon(self.icon.0, self.icon.1);
+        match &self.trail {
+            HomeTrail::Arrow => row.trail(Trail::Arrow),
+            HomeTrail::Value(value) => row.trail(Trail::Value(value)),
+        }
+    }
+}
+
+/// The home page's entries this phone can show now, in the order the code
+/// lists them. An entry the phone does not carry is left out here; the
+/// arrangement never draws what it is not given.
+fn home_rows(cx: &Ctx) -> Vec<HomeEntry> {
+    let (s, l) = (cx.state, cx.state.lang);
+    let mut entries = Vec::new();
+    if let Some(wlan) = &s.wlan {
+        entries.push(HomeEntry {
+            id: "wlan",
+            title: l.pick(texts::page::WLAN),
+            icon: (BLUE, Icon::Wlan),
+            trail: HomeTrail::Value(fmt::wlan_value(l, wlan).to_string()),
+            action: Some(Action::Open(Screen::Wlan)),
+        });
+    }
+    if s.offers(Screen::Systems) {
+        entries.push(HomeEntry {
+            id: "systems",
+            title: l.pick(texts::page::DUAL_BOOT),
+            icon: (PURPLE, Icon::Systems),
+            trail: systems_value(cx).map_or(HomeTrail::Arrow, HomeTrail::Value),
+            action: Some(Action::Open(Screen::Systems)),
+        });
+    }
+    entries.push(HomeEntry {
+        id: "install",
+        title: l.pick(texts::page::INSTALL),
+        icon: (GREEN, Icon::Install),
+        trail: HomeTrail::Arrow,
+        action: Some(Action::Open(Screen::Install)),
+    });
+    entries.push(HomeEntry {
+        id: "backup",
+        title: l.pick(texts::page::BACKUP),
+        icon: (BLUE, Icon::Backup),
+        trail: HomeTrail::Arrow,
+        action: Some(Action::Open(Screen::Backup)),
+    });
+    entries.push(HomeEntry {
+        id: "restore",
+        title: l.pick(texts::page::RESTORE),
+        icon: (PURPLE, Icon::Restore),
+        trail: HomeTrail::Arrow,
+        action: Some(Action::Open(Screen::Restore)),
+    });
+    entries.push(HomeEntry {
+        id: "mount",
+        title: l.pick(texts::page::MOUNT),
+        icon: (SLATE, Icon::Mount),
+        trail: HomeTrail::Arrow,
+        action: Some(Action::Open(Screen::Mount)),
+    });
+    entries.push(HomeEntry {
+        id: "decrypt",
+        title: l.pick(texts::page::DECRYPT),
+        icon: (BLUE, Icon::Lock),
+        trail: HomeTrail::Value(fmt::data(l, &s.data).to_string()),
+        action: Some(Action::Open(Screen::Decrypt)),
+    });
+    entries.push(HomeEntry {
+        id: "wipe",
+        title: l.pick(texts::page::WIPE),
+        icon: (RED, Icon::Wipe),
+        trail: HomeTrail::Arrow,
+        action: Some(Action::Open(Screen::Wipe)),
+    });
+    entries.push(HomeEntry {
+        id: "apps",
+        title: l.pick(APPS_TITLE),
+        icon: (PURPLE, Icon::Layers),
+        trail: HomeTrail::Arrow,
+        action: Some(Action::Open(Screen::Apps)),
+    });
+    entries.push(HomeEntry {
+        id: "plugins",
+        title: l.pick(PLUGINS_TITLE),
+        icon: (GREEN, Icon::Usb),
+        trail: HomeTrail::Arrow,
+        action: Some(Action::Open(Screen::Plugins)),
+    });
+    entries.push(HomeEntry {
+        id: "advanced",
+        title: l.pick(texts::page::ADVANCED),
+        icon: (SLATE, Icon::More),
+        trail: HomeTrail::Arrow,
+        action: Some(Action::Open(Screen::Advanced)),
+    });
+    entries.push(HomeEntry {
+        id: "settings",
+        title: l.pick(texts::page::SETTINGS),
+        icon: (SLATE, Icon::Gear),
+        trail: HomeTrail::Arrow,
+        action: Some(Action::Open(Screen::Settings)),
+    });
+    entries.push(HomeEntry {
+        id: "reboot",
+        title: l.pick(texts::page::REBOOT),
+        icon: (ORANGE, Icon::Power),
+        trail: HomeTrail::Value(l.pick(REBOOT_TARGETS[s.reboot].0).to_string()),
+        action: Some(Action::Open(Screen::Reboot)),
+    });
+    entries
+}
+
+/// Draw the entries under the headings the page's arrangement gives them,
+/// and say where the last group ends. A group with nothing to show is left
+/// out; the group entries stand on their own in is drawn first.
+fn home_groups(c: &mut Canvas, cx: &Ctx, out: &mut Vec<Hit>, top: f32, entries: &[HomeEntry]) -> f32 {
+    let (t, f) = (cx.t, cx.f);
+    let mut y = top;
+    for (_, group) in ordered(&cx.state.home.groups) {
+        let shown: Vec<&HomeEntry> = group
+            .items
+            .iter()
+            .filter(|item| !item.hidden)
+            .filter_map(|item| entries.iter().find(|entry| entry.id == item.id))
+            .collect();
+        if shown.is_empty() {
+            continue;
+        }
+        if !group.name.is_empty() {
+            y = widgets::section(c, t, f, y, &group.name);
+        }
+        let rows: Vec<Row> = shown.iter().map(|entry| entry.row()).collect();
+        let block = widgets::list(c, t, f, y, &rows);
+        for (rect, entry) in block.rows.iter().zip(&shown) {
+            if let Some(action) = entry.action {
+                out.push(Hit { rect: *rect, action });
+            }
+        }
+        y = block.bottom + t.m.card_gap;
+    }
+    y
+}
+
+/// The page's groups with the places they hold, the one entries stand on
+/// their own in first.
+fn ordered(groups: &[rechome::Group]) -> Vec<(usize, &rechome::Group)> {
+    let mut out: Vec<(usize, &rechome::Group)> = groups.iter().enumerate().filter(|(_, group)| group.id == rechome::SOLO).collect();
+    out.extend(groups.iter().enumerate().filter(|(_, group)| group.id != rechome::SOLO));
+    out
+}
+
 /// Recovery home, laid out like the Settings root: title, search, a device
 /// card, then grouped entries. The status bar carries the readings: the
 /// slot, the data partition's lock and the battery's temperature.
@@ -2290,64 +2464,11 @@ pub fn home(cx: &Ctx) -> Frame {
     out.push(Hit { rect: card.rows[0], action: Action::Open(Screen::About) });
     out.extend(card.rows[1..].iter().zip(&opens).filter_map(|(&rect, open)| open.map(|action| Hit { rect, action })));
     y = card.bottom + t.m.card_gap;
-    // On a phone whose WLAN the recovery brings up, the WLAN comes first
-    // under the device, as on the stock settings home; with it, where the
-    // phone can hold a second system, the two systems.
-    let mut rows = Vec::new();
-    let mut opens = Vec::new();
-    if let Some(w) = &cx.state.wlan {
-        rows.push(Row::new(l.pick(texts::page::WLAN)).icon(BLUE, Icon::Wlan).trail(Trail::Value(fmt::wlan_value(l, w))));
-        opens.push(Action::Open(Screen::Wlan));
-    }
-    let starts = systems_value(cx);
-    if cx.state.offers(Screen::Systems) {
-        let row = Row::new(l.pick(texts::page::DUAL_BOOT)).icon(PURPLE, Icon::Systems);
-        rows.push(match &starts {
-            Some(value) => row.trail(Trail::Value(value)),
-            None => row,
-        });
-        opens.push(Action::Open(Screen::Systems));
-    }
-    if !rows.is_empty() {
-        let first = widgets::list(&mut c, t, f, y, &rows);
-        out.extend(hits(&first.rows, &opens));
-        y = first.bottom + t.m.card_gap;
-    }
-    let tools = widgets::list(&mut c, t, f, y, &[
-        Row::new(l.pick(texts::page::INSTALL)).icon(GREEN, Icon::Install),
-        Row::new(l.pick(texts::page::BACKUP)).icon(BLUE, Icon::Backup),
-        Row::new(l.pick(texts::page::RESTORE)).icon(PURPLE, Icon::Restore),
-        Row::new(l.pick(texts::page::MOUNT)).icon(SLATE, Icon::Mount),
-        Row::new(l.pick(texts::page::DECRYPT)).icon(BLUE, Icon::Lock).trail(Trail::Value(fmt::data(l, &cx.state.data))),
-    ]);
-    out.extend(hits(&tools.rows, &[
-        Action::Open(Screen::Install),
-        Action::Open(Screen::Backup),
-        Action::Open(Screen::Restore),
-        Action::Open(Screen::Mount),
-        Action::Open(Screen::Decrypt),
-    ]));
-    y = tools.bottom + t.m.card_gap;
-    let target = l.pick(REBOOT_TARGETS[cx.state.reboot].0);
-    let system = widgets::list(&mut c, t, f, y, &[
-        Row::new(l.pick(texts::page::WIPE)).icon(RED, Icon::Wipe),
-        Row::new(l.pick(APPS_TITLE)).icon(PURPLE, Icon::Layers),
-        Row::new(l.pick(PLUGINS_TITLE)).icon(GREEN, Icon::Usb),
-        Row::new(l.pick(texts::page::ADVANCED)).icon(SLATE, Icon::More),
-        Row::new(l.pick(texts::page::SETTINGS)).icon(SLATE, Icon::Gear),
-        Row::new(l.pick(texts::page::REBOOT)).icon(ORANGE, Icon::Power).trail(Trail::Value(target)),
-    ]);
-    out.extend(hits(&system.rows, &[
-        Action::Open(Screen::Wipe),
-        Action::Open(Screen::Apps),
-        Action::Open(Screen::Plugins),
-        Action::Open(Screen::Advanced),
-        Action::Open(Screen::Settings),
-        Action::Open(Screen::Reboot),
-    ]));
+    let entries = home_rows(cx);
+    y = home_groups(&mut c, cx, &mut out, y, &entries);
     // However little it holds, the page scrolls far enough to fold its bar
     // away.
-    let height = fitted(t, system.bottom).max(t.m.h + fold.span.ceil() as u32);
+    let height = fitted(t, y).max(t.m.h + fold.span.ceil() as u32);
     Frame { back: false, fold: Some(fold), ..Frame::new(t, c.crop_height(height), out, l.pick(HOME_TITLE), cards_top) }
 }
 
@@ -3986,6 +4107,178 @@ pub fn plugins(cx: &Ctx) -> Frame {
     Frame::new(t, c, Vec::new(), l.pick(PLUGINS_TITLE), m.content_top)
 }
 
+/// The home page's arrangement, changed here: its title, the entries under
+/// their headings, and the ways to add a group, put entries back or start
+/// over. An entry is held to move it; the buttons at the row's end and the
+/// four at the foot stand where they belong, and only the new group and the
+/// reset answer yet.
+pub fn home_arrange(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = t.m.content_top;
+    // The title, drawn as a settings row. The sheet that changes it is not
+    // built yet, so the row takes the press and says nothing.
+    let title = if s.home.title.is_empty() { l.pick(HOME_TITLE) } else { s.home.title.as_str() };
+    let head = widgets::list(&mut c, t, f, top, &[
+        Row::new(l.pick(texts::arrange::TITLE)).icon(SLATE, Icon::Log).trail(Trail::Value(title)),
+    ]);
+    out.push(Hit { rect: head.rows[0], action: Action::Idle });
+    let mut y = widgets::footnote(&mut c, t, f, head.bottom, l.pick(texts::arrange::HINT));
+    for (index, group) in ordered(&s.home.groups) {
+        // The entries shown, with the place each holds in the group. One the
+        // code no longer knows is left out of this page as of the home page.
+        let shown: Vec<(usize, &'static str, &'static str, Rgba, Icon)> = group
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| !item.hidden)
+            .filter_map(|(at, item)| {
+                let id = rechome::known_id(&item.id)?;
+                let (title, color, icon) = entry_look(id, l)?;
+                Some((at, id, title, color, icon))
+            })
+            .collect();
+        // A group the code keeps for itself is not drawn until something
+        // has landed in it: its card would hold nothing but a way to delete
+        // what the code keeps. A group someone made and emptied stays, so
+        // its place remains open and it can be done away with.
+        if shown.is_empty() && (group.id == rechome::SOLO || group.id == rechome::OTHER) {
+            continue;
+        }
+        // A group the page gave no heading keeps none here either: three
+        // cards stand apart by their gaps, as they do on the home page. One
+        // made here has no name of its own yet, and says so, or its card
+        // would stand there unnamed.
+        let heading = if !group.name.is_empty() {
+            Some(group.name.as_str())
+        } else if rechome::is_fixed(&group.id) {
+            None
+        } else {
+            Some(l.pick(texts::arrange::UNTITLED))
+        };
+        if let Some(heading) = heading {
+            y = widgets::section(&mut c, t, f, y, heading);
+        }
+        // A group left empty can be filled again, and taken away unless it
+        // is the last one the page has to stand its entries in; 设置 cannot
+        // be taken off the page, so the group it stands in never comes here.
+        let can_del = s.home.can_del_group(index);
+        let rows: Vec<Row> = match shown.is_empty() {
+            true => {
+                let trail = match can_del {
+                    true => Trail::Button(l.pick(texts::arrange::DELETE_GROUP)),
+                    false => Trail::None,
+                };
+                vec![Row::new(l.pick(texts::arrange::MOVE_HERE)).trail(trail)]
+            }
+            false => shown
+                .iter()
+                .map(|&(_, id, title, color, icon)| {
+                    // Settings is held but never taken away: it carries no
+                    // remove at its end, and the add list never offers it.
+                    let trail = match id {
+                        "settings" => Trail::None,
+                        _ => Trail::Button(l.pick(texts::arrange::REMOVE)),
+                    };
+                    Row::new(title).icon(color, icon).trail(trail)
+                })
+                .collect(),
+        };
+        let block = widgets::list(&mut c, t, f, y, &rows);
+        match shown.is_empty() {
+            true => {
+                out.push(Hit { rect: block.rows[0], action: Action::DropHome { group: index, at: 0 } });
+                if can_del {
+                    let end = widgets::trail_button_rect(&c, t, f, block.rows[0], l.pick(texts::arrange::DELETE_GROUP));
+                    out.push(Hit { rect: end, action: Action::DeleteGroup { at: index } });
+                }
+            }
+            false => {
+                let remove = l.pick(texts::arrange::REMOVE);
+                for (rect, entry) in block.rows.iter().zip(&shown) {
+                    out.push(Hit { rect: *rect, action: Action::GrabHome { id: entry.1, group: index, at: entry.0 } });
+                    // Settings is held and moved like the rest, but never
+                    // taken away: its end carries no remove to touch.
+                    if entry.1 != "settings" {
+                        let end = widgets::trail_button_rect(&c, t, f, *rect, remove);
+                        out.push(Hit { rect: end, action: Action::RemoveHome { id: entry.1 } });
+                    }
+                }
+            }
+        }
+        y = block.bottom + t.m.card_gap;
+    }
+    let foot = widgets::list(&mut c, t, f, y, &[
+        Row::new(l.pick(texts::arrange::NEW_GROUP)),
+        Row::new(l.pick(texts::arrange::ADD_APPS)),
+        Row::new(l.pick(texts::arrange::ADD_PAGES)),
+        Row::new(l.pick(texts::arrange::RESET)),
+    ]);
+    out.extend(hits(&foot.rows, &[
+        Action::NewHomeGroup,
+        Action::Idle,
+        Action::Open(Screen::HomeAdd),
+        Action::AskResetHome,
+    ]));
+    Frame::new(t, fit(c, t, foot.bottom), out, l.pick(texts::arrange::ENTRY), top)
+}
+
+/// What an entry is called and drawn as, by the name its place is kept
+/// under: every entry the code knows, whether or not this phone carries it,
+/// so the page that arranges them shows them all.
+fn entry_look(id: &str, l: Lang) -> Option<(&'static str, Rgba, Icon)> {
+    let (title, color, icon) = match id {
+        "wlan" => (texts::page::WLAN, BLUE, Icon::Wlan),
+        "systems" => (texts::page::DUAL_BOOT, PURPLE, Icon::Systems),
+        "install" => (texts::page::INSTALL, GREEN, Icon::Install),
+        "backup" => (texts::page::BACKUP, BLUE, Icon::Backup),
+        "restore" => (texts::page::RESTORE, PURPLE, Icon::Restore),
+        "mount" => (texts::page::MOUNT, SLATE, Icon::Mount),
+        "decrypt" => (texts::page::DECRYPT, BLUE, Icon::Lock),
+        "wipe" => (texts::page::WIPE, RED, Icon::Wipe),
+        "apps" => (APPS_TITLE, PURPLE, Icon::Layers),
+        "plugins" => (PLUGINS_TITLE, GREEN, Icon::Usb),
+        "advanced" => (texts::page::ADVANCED, SLATE, Icon::More),
+        "settings" => (texts::page::SETTINGS, SLATE, Icon::Gear),
+        "reboot" => (texts::page::REBOOT, ORANGE, Icon::Power),
+        _ => return None,
+    };
+    Some((l.pick(title), color, icon))
+}
+
+/// The entries the arrangement leaves off the home page, under the names
+/// they are known by: a touch puts one back where it stands, and the page
+/// that arranges them shows it again. An entry taken off and later brought
+/// back by a version of the code that knows it again stands here too.
+pub fn home_add(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = t.m.content_top;
+    let title = l.pick(texts::arrange::ADD_PAGES);
+    let left: Vec<(&'static str, &'static str, Rgba, Icon)> = s
+        .home
+        .groups
+        .iter()
+        .flat_map(|group| &group.items)
+        .filter(|item| item.hidden)
+        .filter_map(|item| {
+            let id = rechome::known_id(&item.id)?;
+            let (name, color, icon) = entry_look(id, l)?;
+            Some((id, name, color, icon))
+        })
+        .collect();
+    if left.is_empty() {
+        let y = widgets::footnote(&mut c, t, f, top, l.pick(texts::arrange::NOTHING_HIDDEN));
+        return Frame::new(t, fit(c, t, y), out, title, top);
+    }
+    let rows: Vec<Row> = left.iter().map(|&(_, name, color, icon)| Row::new(name).icon(color, icon)).collect();
+    let block = widgets::list(&mut c, t, f, top, &rows);
+    out.extend(hits(&block.rows, &left.iter().map(|entry| Action::ShowHome { id: entry.0 }).collect::<Vec<_>>()));
+    Frame::new(t, fit(c, t, block.bottom), out, title, top)
+}
+
 /// Tools for the experienced: files, a terminal, the logs, the partitions
 /// and the update. The apps the desktop carries have a page of their own
 /// now, opened from the home page.
@@ -5268,7 +5561,13 @@ pub fn personalization(cx: &Ctx) -> Frame {
     // The ring and the notification name the sound each is set to, and the
     // two wallpapers theirs; a touch on any of them opens the list of names
     // it can be set to.
-    let y = widgets::section_first(&mut c, t, f, top, l.among("声音", "聲音", "Sound"));
+    // The home page's arrangement comes first: it is the thing most often
+    // changed, and it stands above the sound and the pictures.
+    let arrange = widgets::list(&mut c, t, f, top, &[
+        Row::new(l.pick(texts::arrange::ENTRY)).icon(PURPLE, Icon::Layers),
+    ]);
+    out.push(Hit { rect: arrange.rows[0], action: Action::Open(Screen::HomeArrange) });
+    let y = widgets::section(&mut c, t, f, arrange.bottom, l.among("声音", "聲音", "Sound"));
     let ring = sound_name(l, &s.sound_names, SoundKind::Ring, skyward_config::ramdisk::RINGTONE);
     let notf = sound_name(l, &s.sound_names, SoundKind::Notf, skyward_config::ramdisk::NOTIFICATION);
     let sound = widgets::list(&mut c, t, f, y, &[

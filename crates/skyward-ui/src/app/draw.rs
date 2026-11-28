@@ -808,8 +808,13 @@ impl App {
         };
         let frame = self.frame.as_ref().expect("a page is drawn from its frame");
         // The row a finger holds darkens as part of the page, under what is
-        // laid over the page.
+        // laid over the page. An entry taken up by a long hold does not: it
+        // is drawn as a faint ghost where it stood, and carried by the
+        // finger over the page below.
         let press_row = |out: &mut Canvas| {
+            if matches!(self.drag, Drag::Reorder { .. }) {
+                return;
+            }
             if let (Some(press), Some((was, is))) = (self.row_press, &self.row_art) {
                 let (x, y, _, _) = row_part(press.rect, &frame.canvas);
                 out.relay(was, is, x as i32, y as i32 - offset as i32, view.row);
@@ -941,6 +946,47 @@ impl App {
                 self.spare.clear();
             }
             press_row(out);
+            // An entry held long enough to be taken up is carried by the
+            // finger: what is left where it stood fades to a ghost the
+            // card's own colour washes over it, and the copy the press kept
+            // is drawn again where the finger holds it, a hair larger and
+            // shadowed so it reads as lifted off the list. The page marks
+            // the place it would land in.
+            if let (Drag::Reorder { y, .. }, Some((row, _)), Some(press)) = (&self.drag, &self.row_art, self.row_press) {
+                let (rx, rw, rh) = (press.rect.x, press.rect.w, press.rect.h);
+                let ghost = Rect { y: press.rect.y - offset, ..press.rect };
+                out.fill_round_rect(ghost.x, ghost.y, ghost.w, ghost.h, 0.0, t.pal.card.with_alpha(214));
+                let (w, h) = (rw * 1.02, rh * 1.02);
+                let (x, fy) = (rx - (w - rw) / 2.0, *y - h / 2.0);
+                let r = t.m.card_radius;
+                out.shadow_round_rect_lit(x, fy + h * 0.02, w, h, r, t.m.dp(7.0), t.pal.shadow);
+                out.draw_scaled_alpha(row, x, fy, w, h, 1.0, r);
+                // The line that says where it would land is drawn last, over
+                // the card the finger carries: the row it is aimed at is
+                // under the finger, and the line is the one thing that has to
+                // stay in sight.
+                if let Some(held) = self.state.home_held {
+                    let (group, place) = held.to;
+                    let mut rows: Vec<(usize, Rect)> = frame
+                        .hits
+                        .iter()
+                        .filter_map(|hit| match hit.action {
+                            Action::GrabHome { group: g, at, .. } if g == group => Some((at, hit.rect)),
+                            Action::DropHome { group: g, at } if g == group => Some((at, hit.rect)),
+                            _ => None,
+                        })
+                        .collect();
+                    rows.sort_by_key(|(at, _)| *at);
+                    let line = rows
+                        .iter()
+                        .find(|(at, _)| *at >= place)
+                        .map_or_else(|| rows.last().map_or(0.0, |(_, rect)| rect.y + rect.h), |(_, rect)| rect.y);
+                    if !rows.is_empty() {
+                        let (mx, mw) = (m.margin + m.inner, m.w as f32 - (m.margin + m.inner) * 2.0);
+                        out.fill_round_rect(mx, line - offset - m.dp(1.0), mw, m.dp(2.0), m.dp(1.0), t.pal.accent);
+                    }
+                }
+            }
             // The desktop's icon under the finger darkens where it stands,
             // inside its own square: nothing on the page moves with it, and
             // the glyph and the name under it are left as they are.
