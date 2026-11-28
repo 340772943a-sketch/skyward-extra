@@ -2102,19 +2102,6 @@ const ROUND_MARK_STROKE: f32 = 1.7;
 const PILL_W: f32 = 58.0;
 const PILL_H: f32 = 26.0;
 
-/// The part of a row at its end that carries `text` as its trail, for a row
-/// whose end is touched on its own rather than as part of the row: what a
-/// "remove" at the end of an entry stands on. A row drawn with
-/// [`Trail::Text`] sets the words against its inner edge, so this is the
-/// room around them, a little wider than they are for a finger to land in.
-pub fn trail_text_rect(c: &Canvas, t: &Theme, f: &Fonts, row: Rect, text: &str) -> Rect {
-    let m = &t.m;
-    let right = m.w as f32 - m.margin;
-    let wide = c.text_width(&f.value, text, m.sub_px);
-    let pad = m.dp(12.0);
-    Rect::new(right - m.inner - wide - pad, row.y, wide + pad * 2.0, row.h)
-}
-
 /// How wide the button a [`Trail::Button`] draws comes out: the tasks page's
 /// 结束 measured at 58 px, and longer words given the room they need.
 pub fn pill_width(c: &Canvas, t: &Theme, f: &Fonts, label: &str) -> f32 {
