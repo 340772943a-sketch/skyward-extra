@@ -1004,7 +1004,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 187] = [
+    let pages: [PageShot; 189] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -1153,6 +1153,8 @@ fn main() -> Result<()> {
         }),
         ("49-apps-light", Screen::Apps, false, &|_| {}),
         ("49-apps-dark", Screen::Apps, true, &|_| {}),
+        ("49-plugins-light", Screen::Plugins, false, &|_| {}),
+        ("49-plugins-dark", Screen::Plugins, true, &|_| {}),
         ("49-advanced-light", Screen::Advanced, false, &|_| {}),
         ("50-files-light", Screen::Files, false, &|app| app.set_files("/".into(), Ok(sample_root()), LISTED)),
         ("51-files-dark", Screen::Files, true, &|app| app.set_files("/".into(), Ok(sample_root()), LISTED)),

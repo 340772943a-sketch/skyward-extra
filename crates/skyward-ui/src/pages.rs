@@ -102,6 +102,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::RestoreBackup => restore_backup(cx),
         Screen::BackupJob => backup_job(cx),
         Screen::Apps => apps(cx),
+        Screen::Plugins => plugins(cx),
         Screen::Advanced => advanced(cx),
         Screen::Files => files(cx),
         Screen::FileInfo => file_info(cx),
@@ -2318,7 +2319,6 @@ pub fn home(cx: &Ctx) -> Frame {
         Row::new(l.pick(texts::page::RESTORE)).icon(PURPLE, Icon::Restore),
         Row::new(l.pick(texts::page::MOUNT)).icon(SLATE, Icon::Mount),
         Row::new(l.pick(texts::page::DECRYPT)).icon(BLUE, Icon::Lock).trail(Trail::Value(fmt::data(l, &cx.state.data))),
-        Row::new(l.pick(APPS_TITLE)).icon(PURPLE, Icon::Layers),
     ]);
     out.extend(hits(&tools.rows, &[
         Action::Open(Screen::Install),
@@ -2326,18 +2326,21 @@ pub fn home(cx: &Ctx) -> Frame {
         Action::Open(Screen::Restore),
         Action::Open(Screen::Mount),
         Action::Open(Screen::Decrypt),
-        Action::Open(Screen::Apps),
     ]));
     y = tools.bottom + t.m.card_gap;
     let target = l.pick(REBOOT_TARGETS[cx.state.reboot].0);
     let system = widgets::list(&mut c, t, f, y, &[
         Row::new(l.pick(texts::page::WIPE)).icon(RED, Icon::Wipe),
+        Row::new(l.pick(APPS_TITLE)).icon(PURPLE, Icon::Layers),
+        Row::new(l.pick(PLUGINS_TITLE)).icon(GREEN, Icon::Usb),
         Row::new(l.pick(texts::page::ADVANCED)).icon(SLATE, Icon::More),
         Row::new(l.pick(texts::page::SETTINGS)).icon(SLATE, Icon::Gear),
         Row::new(l.pick(texts::page::REBOOT)).icon(ORANGE, Icon::Power).trail(Trail::Value(target)),
     ]);
     out.extend(hits(&system.rows, &[
         Action::Open(Screen::Wipe),
+        Action::Open(Screen::Apps),
+        Action::Open(Screen::Plugins),
         Action::Open(Screen::Advanced),
         Action::Open(Screen::Settings),
         Action::Open(Screen::Reboot),
@@ -3941,6 +3944,8 @@ pub fn backup_job(cx: &Ctx) -> Frame {
 }
 
 const APPS_TITLE: Text = tri("应用", "應用", "Apps");
+const PLUGINS_TITLE: Text = tri("插件", "插件", "Plugins");
+const PLUGINS_SOON: Text = tri("敬请期待", "敬請期待", "Coming soon");
 
 /// Every app the desktop carries, in one list. The home page's apps row
 /// opens this page; a touch on a row opens the page that app's icon on the
@@ -3968,6 +3973,17 @@ pub fn apps(cx: &Ctx) -> Frame {
     out.extend(hits(&list.rows, &opens));
 
     Frame::new(t, fit(c, t, list.bottom), out, l.pick(APPS_TITLE), top)
+}
+
+/// Where the plugins will stand once there are any. For now it holds just
+/// the one line the tasks page's empty face does, set in the middle of the
+/// screen: there is nothing to list and nothing to touch.
+pub fn plugins(cx: &Ctx) -> Frame {
+    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+    let m = &t.m;
+    let mut c = page(cx);
+    c.text_center(&f.body, l.pick(PLUGINS_SOON), m.w as f32 / 2.0, m.h as f32 / 2.0, m.sub_px, t.pal.subtitle);
+    Frame::new(t, c, Vec::new(), l.pick(PLUGINS_TITLE), m.content_top)
 }
 
 /// Tools for the experienced: files, a terminal, the logs, the partitions

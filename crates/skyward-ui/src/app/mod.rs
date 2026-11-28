@@ -171,6 +171,9 @@ pub enum Screen {
     /// apps row opens it, and a touch on a row opens the page that app's
     /// icon on the desktop would open.
     Apps,
+    /// Where the plugins will be listed once there are any. The home page's
+    /// plugins row opens it, and for now it only says so.
+    Plugins,
     /// Tools for the experienced: files, a terminal, the logs.
     Advanced,
     Files,

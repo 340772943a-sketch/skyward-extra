@@ -1239,12 +1239,28 @@ mod tests {
     }
 
     #[test]
-    fn home_has_a_row_that_opens_the_apps_page() {
+    fn home_puts_apps_and_plugins_above_advanced_in_that_order() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Home, W, H, PPD);
-        assert!(page_actions(&mut app, &f, &i).contains(&Action::Open(Screen::Apps)), "home carries the apps row");
+        let opens = page_actions(&mut app, &f, &i);
+        let at = |want| opens.iter().position(|a| *a == want).expect("a row on home");
+        let (apps, plugins, advanced) = (
+            at(Action::Open(Screen::Apps)),
+            at(Action::Open(Screen::Plugins)),
+            at(Action::Open(Screen::Advanced)),
+        );
+        assert!(apps < plugins && plugins < advanced, "apps, then plugins, then advanced: {opens:?}");
         tap(&mut app, &f, &i, Action::Open(Screen::Apps));
         assert_eq!(app.screen(), Screen::Apps);
+    }
+
+    #[test]
+    fn the_plugins_page_opens_and_holds_nothing_to_touch() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        tap(&mut app, &f, &i, Action::Open(Screen::Plugins));
+        assert_eq!(app.screen(), Screen::Plugins);
+        assert!(page_actions(&mut app, &f, &i).is_empty(), "the page only says when plugins will come");
     }
 
     #[test]
