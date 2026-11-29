@@ -225,4 +225,59 @@ mod tests {
         let frame = app.frame(&f, &info());
         assert!(!frame.hits.iter().any(|h| matches!(h.action, Action::StoreFace(_))), "the page itself carries no face controls");
     }
+
+    /// The front opens with the recovery's own search bar where the
+    /// recovery's page keeps it — under the large title, above what the
+    /// store would list — and nothing behind it yet: a touch there leaves
+    /// the page, the face and the phone alone.
+    #[test]
+    fn the_front_carries_the_search_bar_with_nothing_behind_it() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Store, W, H, PPD);
+        let t = app.theme();
+        let frame = app.frame(&f, &i);
+        let bar = frame.hits.iter().find(|h| h.action == Action::Idle).expect("the front carries a search bar").rect;
+        assert_eq!((bar.y, bar.h), (t.m.content_top, t.m.search_h), "under the title, at the height the recovery's own bar has");
+        assert_eq!((bar.x, bar.w), (t.m.margin, t.m.w as f32 - t.m.margin * 2.0), "it reaches the page's sides");
+
+        let before = frame.canvas.data.clone();
+        let fx = tap_at(&mut app, &f, &i, Action::Idle, 1_000);
+        assert!(fx.is_empty(), "a bar with nothing behind it asks for nothing");
+        assert_eq!(app.screen(), Screen::Store, "the page stays where it is");
+        assert_eq!(app.state.store_face, StoreFace::Home, "and on the front");
+        assert_eq!(app.frame(&f, &i).canvas.data, before, "and the page says what it said");
+    }
+
+    /// The page calls itself the Aether store; the phone's own face goes
+    /// without. A name over a page with nothing on it claims more than there
+    /// is, so that face waits for the page it will have.
+    #[test]
+    fn the_page_is_named_the_aether_store_but_the_phone_s_own_face_is_not() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Store, W, H, PPD);
+        let named = |app: &mut App| {
+            let frame = app.frame(&f, &i);
+            (frame.title, frame.header)
+        };
+        assert_eq!(named(&mut app), ("Aether 商店", true), "the front carries the store's name");
+        tap_at(&mut app, &f, &i, Action::StoreFace(StoreFace::All), 1_000);
+        assert_eq!(named(&mut app), ("Aether 商店", true), "and so does everything it lists");
+        tap_at(&mut app, &f, &i, Action::StoreFace(StoreFace::Mine), 2_000);
+        assert_eq!(named(&mut app), ("", false), "the phone's own face has no name yet, and no large type over it");
+    }
+
+    /// Only the front has anything to search, so only the front carries the
+    /// bar. The other two faces are lists with nothing behind them yet, and
+    /// a bar over an empty list would ask for something it cannot answer.
+    #[test]
+    fn only_the_front_carries_the_search_bar() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Store, W, H, PPD);
+        let bars = |app: &mut App| app.frame(&f, &i).hits.iter().filter(|h| h.action == Action::Idle).count();
+        assert_eq!(bars(&mut app), 1, "the front carries one");
+        tap_at(&mut app, &f, &i, Action::StoreFace(StoreFace::All), 1_000);
+        assert_eq!(bars(&mut app), 0, "everything it lists carries none");
+        tap_at(&mut app, &f, &i, Action::StoreFace(StoreFace::Mine), 2_000);
+        assert_eq!(bars(&mut app), 0, "and neither does the phone's own");
+    }
 }

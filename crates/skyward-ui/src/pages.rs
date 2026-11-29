@@ -909,27 +909,57 @@ const STORE_FOOT: [FootFace; 3] = [
     FootFace { icon: Icon::Ring, name: tri("我的", "我的", "Mine"), action: Action::StoreFace(StoreFace::Mine) },
 ];
 
+/// What the store calls itself in the pages' large type. The front and
+/// everything it lists carry it; the phone's own face is left bare until it
+/// has a shape of its own.
+const STORE_NAME: Text = tri("Aether 商店", "Aether 商店", "Aether Store");
+
+/// What the front's search bar asks for. There is nothing to search yet —
+/// no shelf, no catalogue, no package — so the words name what will be
+/// searched once there is.
+const STORE_SEARCH_HINT: Text =
+    tri("搜索应用、插件或刷机包", "搜尋應用、外掛或刷機包", "Search apps, plugins or flashable zips");
+
 /// The Aether store the desktop opens: what it puts in front, all it lists
 /// and the apps the phone already has. None of the three has a shelf behind
 /// it yet — nothing is fetched — so each says where it stands rather than
 /// standing empty, as the tasks page does.
 ///
-/// It opens with its title in large type, as the recovery's own pages do,
+/// It opens with its name in large type, as the recovery's own pages do,
 /// and names its three faces along the bar at its foot, which stays where
-/// it is while a face turns over or a finger pulls one aside.
+/// it is while a face turns over or a finger pulls one aside. The front
+/// carries the recovery's own search bar and nothing behind it yet: a
+/// touch there waits for the day there is something to find.
 pub fn store(cx: &Ctx) -> Frame {
     let (t, f, l) = (cx.t, cx.f, cx.state.lang);
     let m = &t.m;
     let mut c = page(cx);
+    let mut hits = Vec::new();
 
     let said = match cx.state.store_face {
         StoreFace::Home => l.among("还没有推荐", "還沒有推薦", "Nothing is recommended yet"),
         StoreFace::All => l.among("还没有应用", "還沒有應用", "No apps are listed yet"),
         StoreFace::Mine => l.among("还没有安装", "還沒有安裝", "Nothing is installed yet"),
     };
-    // The middle of the room the title and the bar leave, not of the screen:
-    // a word set at the screen's middle would sit low in what is left.
-    let cy = (m.content_top + m.h as f32 - widgets::foot_height(t)) / 2.0;
+
+    // The front keeps the search bar where the recovery's own page keeps
+    // it, above everything it would list. It is drawn whole rather than
+    // folded: the store always stands at its top, so no scroll would ever
+    // fold it away. A touch there does nothing until there is a shelf.
+    let under = match cx.state.store_face {
+        StoreFace::Home => {
+            let bar = Rect::new(m.margin, m.content_top, m.w as f32 - m.margin * 2.0, m.search_h);
+            widgets::search_capsule(&mut c, t, f, bar, l.pick(STORE_SEARCH_HINT));
+            hits.push(Hit { rect: bar, action: Action::Idle });
+            bar.y + bar.h
+        }
+        _ => m.content_top,
+    };
+
+    // The middle of the room the title, the bar and the foot leave, not of
+    // the screen: a word set at the screen's middle would sit low in what
+    // is left.
+    let cy = (under + m.h as f32 - widgets::foot_height(t)) / 2.0;
     c.text_center(&f.body, said, m.w as f32 / 2.0, cy, m.sub_px, t.pal.subtitle);
 
     // No `<`: an app opened from the desktop leaves it the way the desktop's
@@ -937,14 +967,17 @@ pub fn store(cx: &Ctx) -> Frame {
     // the apps carry one band of controls; this page has no settings behind
     // it yet, so it answers a touch with nothing.
     let shown = StoreFace::ALL.iter().position(|face| *face == cx.state.store_face).unwrap_or(0);
+    // The phone's own face has no title yet: it is being thought about, and
+    // a name over a page with nothing on it claims more than there is.
+    let named = cx.state.store_face != StoreFace::Mine;
     Frame {
         back: false,
-        header: true,
+        header: named,
         bg: t.pal.bg,
         button: Some((widgets::Glyph::Gear, Action::Idle)),
         button_still: true,
         foot: Some(FootBar { faces: &STORE_FOOT, shown }),
-        ..Frame::new(t, c, Vec::new(), l.pick(tri("商店", "商店", "Store")), m.content_top)
+        ..Frame::new(t, c, hits, if named { l.pick(STORE_NAME) } else { "" }, m.content_top)
     }
 }
 
