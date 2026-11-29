@@ -1394,7 +1394,6 @@ usb_drive_format = "Use um drive USB formatado em FAT32 ou exFAT. {why}"
 [arrange]
 title = "Título"
 hint = "Segure uma entrada para movê-la ou remova-a para ocultá-la da página."
-untitled = "Grupo sem título"
 move_here = "(Mova uma entrada para cá)"
 remove = "Remover"
 delete_group = "Excluir grupo"

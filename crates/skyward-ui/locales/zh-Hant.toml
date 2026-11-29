@@ -1380,7 +1380,6 @@ usb_drive_format = "請使用 FAT32 或 exFAT 格式的 USB 隨身碟。{why}"
 [arrange]
 title = "標題"
 hint = "長按移動選項即可改變其位置，也可以移除選項以使其不可見。"
-untitled = "未命名分組"
 move_here = "（移動選項至此）"
 remove = "移除"
 delete_group = "刪除分組"

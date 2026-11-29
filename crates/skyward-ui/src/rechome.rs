@@ -2,8 +2,10 @@
 //! order and under which headings, kept in
 //! `/metadata/skyward/rechome.json`.
 //!
-//! Only names are kept. How an entry is drawn and what a touch on it does
-//! stay in the code, so a change of look needs no change of file.
+//! Only the places are kept: which entry, in which group, in what order.
+//! How an entry is drawn and what a touch on it does stay in the code, so a
+//! change of look needs no change of file. Groups carry no names: one the
+//! page makes is known by its number alone, and draws under no heading.
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -29,14 +31,13 @@ pub struct Rechome {
     pub groups: Vec<Group>,
 }
 
-/// One group of entries under one heading.
+/// One group of entries, drawn as one card.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Group {
-    /// The heading; empty stands for a group with none.
-    pub name: String,
     /// [`SOLO`] and [`OTHER`] for the groups the code keeps; `g1`, `g2` and
-    /// so on for one the page made.
+    /// so on for one the page made. A group is known by this alone: the page
+    /// gives none of them a heading.
     pub id: String,
     pub items: Vec<Item>,
 }
@@ -56,9 +57,8 @@ pub fn known_id(id: &str) -> Option<&'static str> {
 }
 
 /// Whether the code keeps the group `id` itself: one of the two it holds,
-/// or one the entries stand in until the page is arranged otherwise. A group
-/// with any other id was made on the arranging page, so an empty name there
-/// means it has not been named yet rather than that it carries no heading.
+/// or one the entries stand in until the page is arranged otherwise. Any
+/// other id was made on the arranging page, and carries a number of its own.
 pub fn is_fixed(id: &str) -> bool {
     id == SOLO || id == OTHER || HOME_ENTRIES.iter().any(|entry| entry.group == id)
 }
@@ -161,7 +161,8 @@ impl Rechome {
         }
     }
 
-    /// The name of the group made next, one past the highest `gN` there is.
+    /// The id the group made next is given, one past the highest `gN` there
+    /// is. It is the whole of a made group's identity.
     pub fn next_group(&self) -> String {
         let highest = self
             .groups
@@ -290,7 +291,6 @@ mod tests {
         assert_eq!(page.groups[2].id, "system");
         assert_eq!(page.groups[3].id, SOLO);
         assert_eq!(page.groups[4].id, OTHER);
-        assert!(page.groups.iter().all(|g| g.name.is_empty()), "the stock page has no headings");
         assert_eq!(page.groups[2].items.len(), 2);
         assert!(page.holds("settings"));
     }
@@ -310,11 +310,21 @@ mod tests {
 
     #[test]
     fn an_entry_the_code_no_longer_knows_is_left_in_the_file() {
-        let text = r#"{"version":1,"title":"","groups":[{"name":"","id":"g1","items":[{"id":"gone"},{"id":"install"}]},{"name":"","id":"solo","items":[]},{"name":"","id":"other","items":[]}]}"#;
+        let text = r#"{"version":1,"title":"","groups":[{"id":"g1","items":[{"id":"gone"},{"id":"install"}]},{"id":"solo","items":[]},{"id":"other","items":[]}]}"#;
         let mut page = Rechome::read(text).unwrap();
         page.merged(&ENTRIES);
         assert!(page.holds("gone"), "a later version may bring it back");
         assert_eq!(page.group_of("gone"), Some(0));
+    }
+
+    #[test]
+    fn a_file_from_before_groups_had_names_reads_without_them() {
+        // A group once carried a heading of its own; the field is gone now,
+        // and a file that still holds one is read as if it never had.
+        let text = r#"{"version":1,"title":"","groups":[{"name":"Tools","id":"g1","items":[{"id":"install"}]},{"id":"solo","items":[]},{"id":"other","items":[]}]}"#;
+        let page = Rechome::read(text).unwrap();
+        assert!(page.holds("install"));
+        assert_eq!(page.group_of("install"), Some(0));
     }
 
     #[test]
@@ -351,7 +361,7 @@ mod tests {
     }
 
     #[test]
-    fn a_made_group_is_named_one_past_the_highest() {
+    fn a_made_group_is_numbered_one_past_the_highest() {
         let mut page = Rechome::of(&ENTRIES);
         assert_eq!(page.new_group(), "g1");
         assert_eq!(page.new_group(), "g2");
@@ -375,7 +385,7 @@ mod tests {
     fn a_group_the_code_gave_its_entries_goes_once_it_stands_empty() {
         let mut page = Rechome::of(&ENTRIES);
         let tools = page.groups.iter().position(|g| g.id == "tools").unwrap();
-        assert!(page.can_del_group(tools), "whoever named it, a group left empty can go");
+        assert!(page.can_del_group(tools), "whether the code gave it its entries or the page made it, an empty group can go");
         for id in ["install", "backup", "restore"] {
             page.move_to(id, page.groups.iter().position(|g| g.id == "system").unwrap(), None);
         }
@@ -403,7 +413,7 @@ mod tests {
     }
 
     #[test]
-    fn the_groups_the_code_keeps_are_known_by_name() {
+    fn the_groups_the_code_keeps_are_known_at_once() {
         for id in [SOLO, OTHER, "link", "tools", "system"] {
             assert!(is_fixed(id), "{id} is a group the code keeps");
         }

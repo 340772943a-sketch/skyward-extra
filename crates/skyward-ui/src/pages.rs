@@ -2372,9 +2372,11 @@ fn home_rows(cx: &Ctx) -> Vec<HomeEntry> {
     entries
 }
 
-/// Draw the entries under the headings the page's arrangement gives them,
-/// and say where the last group ends. A group with nothing to show is left
-/// out; the group entries stand on their own in is drawn first.
+/// Draw the entries in the groups the page's arrangement gives them, and say
+/// where the last group ends. A group with nothing to show is left out; the
+/// group entries stand on their own in is drawn first. Groups carry no
+/// headings: the cards stand apart by their gaps, as they do on the home
+/// page.
 fn home_groups(c: &mut Canvas, cx: &Ctx, out: &mut Vec<Hit>, top: f32, entries: &[HomeEntry]) -> f32 {
     let (t, f) = (cx.t, cx.f);
     let mut y = top;
@@ -2387,9 +2389,6 @@ fn home_groups(c: &mut Canvas, cx: &Ctx, out: &mut Vec<Hit>, top: f32, entries: 
             .collect();
         if shown.is_empty() {
             continue;
-        }
-        if !group.name.is_empty() {
-            y = widgets::section(c, t, f, y, &group.name);
         }
         let rows: Vec<Row> = shown.iter().map(|entry| entry.row()).collect();
         let block = widgets::list(c, t, f, y, &rows);
@@ -4146,20 +4145,9 @@ pub fn home_arrange(cx: &Ctx) -> Frame {
         if shown.is_empty() && (group.id == rechome::SOLO || group.id == rechome::OTHER) {
             continue;
         }
-        // A group the page gave no heading keeps none here either: three
-        // cards stand apart by their gaps, as they do on the home page. One
-        // made here has no name of its own yet, and says so, or its card
-        // would stand there unnamed.
-        let heading = if !group.name.is_empty() {
-            Some(group.name.as_str())
-        } else if rechome::is_fixed(&group.id) {
-            None
-        } else {
-            Some(l.pick(texts::arrange::UNTITLED))
-        };
-        if let Some(heading) = heading {
-            y = widgets::section(&mut c, t, f, y, heading);
-        }
+        // No group is drawn under a heading, whether the code gave it its
+        // entries or the page made it: the cards stand apart by their gaps,
+        // as they do on the home page.
         // A group left empty can be filled again, and taken away unless it
         // is the last one the page has to stand its entries in; 设置 cannot
         // be taken off the page, so the group it stands in never comes here.

@@ -1387,7 +1387,6 @@ usb_drive_format = "Nutze einen USB-Stick, der mit FAT32 oder exFAT formatiert i
 [arrange]
 title = "Titel"
 hint = "Halten Sie einen Eintrag gedrückt, um ihn zu verschieben, oder entfernen Sie ihn, um ihn auszublenden."
-untitled = "Unbenannte Gruppe"
 move_here = "(Eintrag hierher verschieben)"
 remove = "Entfernen"
 delete_group = "Gruppe löschen"

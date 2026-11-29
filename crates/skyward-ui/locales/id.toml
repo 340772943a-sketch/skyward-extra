@@ -1380,7 +1380,6 @@ usb_drive_format = "Gunakan drive USB berformat FAT32 atau exFAT. {why}"
 [arrange]
 title = "Judul"
 hint = "Tahan entri untuk memindahkannya, atau hapus agar tidak tampil di halaman."
-untitled = "Grup tanpa judul"
 move_here = "(Pindahkan entri ke sini)"
 remove = "Hapus"
 delete_group = "Hapus grup"

@@ -1387,7 +1387,6 @@ usb_drive_format = "FAT32 veya exFAT olarak biçimlendirilmiş bir USB bellek ku
 [arrange]
 title = "Başlık"
 hint = "Taşımak için bir öğeyi basılı tutun, sayfada görünmemesi için kaldırın."
-untitled = "Adsız grup"
 move_here = "(Öğeyi buraya taşı)"
 remove = "Kaldır"
 delete_group = "Grubu sil"

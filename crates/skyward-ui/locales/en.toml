@@ -1557,7 +1557,6 @@ usb_drive_format = "Use a USB drive formatted as FAT32 or exFAT. {why}"
 [arrange]
 title = "Title"
 hint = "Hold an entry to move it, or remove it to keep it off the page."
-untitled = "Untitled group"
 move_here = "(Move an entry here)"
 remove = "Remove"
 delete_group = "Delete group"

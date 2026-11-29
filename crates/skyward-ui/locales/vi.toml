@@ -1387,7 +1387,6 @@ usb_drive_format = "Hãy dùng ổ USB định dạng FAT32 hoặc exFAT. {why}"
 [arrange]
 title = "Tiêu đề"
 hint = "Giữ một mục để di chuyển, hoặc gỡ bỏ để ẩn khỏi trang."
-untitled = "Nhóm chưa đặt tên"
 move_here = "(Di chuyển mục đến đây)"
 remove = "Gỡ bỏ"
 delete_group = "Xóa nhóm"
