@@ -23,6 +23,7 @@ mod keys;
 mod merge;
 #[cfg(target_os = "android")]
 mod partwork;
+mod crash;
 mod paniclog;
 #[cfg(target_os = "android")]
 mod pty;
@@ -90,6 +91,23 @@ enum Cmd {
     /// Reboot through init: system, recovery, fastboot, bootloader, edl, or
     /// off.
     Reboot { target: String },
+    /// Stop the running system with a signal no one asked for, so the failure
+    /// screen can be seen on purpose. The stop note names the reason the
+    /// panel prints, and a line in the panic file says in the log that the
+    /// stop was asked for rather than suffered.
+    #[cfg(target_os = "android")]
+    Crash {
+        /// Which signal to die of: `abrt` (134, what a panic of this system
+        /// leaves), `segv` (139, what a bad pointer leaves), or `kill` (137,
+        /// which the watcher's own stop leaves too, so the two read the same
+        /// on the panel).
+        #[arg(default_value = "abrt")]
+        signal: String,
+        /// Say which process would be stopped and what it is doing, and stop
+        /// nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Print the bootloader control block in misc.
     Bcb,
     /// Print the logical partition metadata in super.
@@ -277,6 +295,8 @@ fn main() -> Result<()> {
             let p = Power::parse(&target).ok_or_else(|| anyhow!("unknown target {target:?}"))?;
             hand_to_service(p)
         }
+        #[cfg(target_os = "android")]
+        Cmd::Crash { signal, dry_run } => crash::run(&signal, dry_run),
         Cmd::Bcb => {
             let b = bcb::read(&bcb::misc())?;
             println!("command = {:?}", b.command);

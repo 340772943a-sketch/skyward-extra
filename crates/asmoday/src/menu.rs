@@ -91,10 +91,11 @@ pub enum Crash {
 ///
 /// A number cannot say this: 67 is one code for one thing — an app that is
 /// named on the desktop and not built yet — and three icons stop the same
-/// way. So the app is said in words, and the words are written here rather
-/// than in Aether's own crate: the panel is the one that prints them, in the
-/// language the panel speaks, and Aether only leaves the word for the app
-/// behind. [`Reason::tag`] is that word, and it is what Aether writes.
+/// way, and a signal says how a system ended without saying who ended it. So
+/// the reason is said in words, and the words are written here rather than in
+/// Aether's own crate: the panel is the one that prints them, in the language
+/// the panel speaks, and Aether only leaves the word behind. [`Reason::tag`]
+/// is that word, and it is what Aether writes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reason {
     /// The player.
@@ -105,21 +106,27 @@ pub enum Reason {
     Tasks,
     /// The weather page.
     Weather,
+    /// No app at all: a person at a shell asked the system to stop, so that
+    /// the failure screen could be seen on purpose. The one reason here that
+    /// is about the person rather than about a page.
+    Manual,
 }
 
 impl Reason {
-    /// The line on the panel, after "Error code: 67" and a row of air.
+    /// The line on the panel, after the code and a row of air.
     ///
-    /// Said the way a person would say it, and about the app rather than
-    /// about the code: whoever tapped the icon knows which one they tapped,
-    /// and what they need to be told is that it is not their phone that is
-    /// broken.
+    /// Said the way a person would say it, and about what happened rather
+    /// than about the code: whoever tapped the icon knows which one they
+    /// tapped, and what they need to be told is that it is not their phone
+    /// that is broken. [`Reason::Manual`] is the same courtesy the other way
+    /// round — the phone is fine, and the person asked for this.
     pub fn label(self, lang: Lang) -> &'static str {
         lang.pick(match self {
             Reason::Music => ["The player is not built yet.", "音乐还没做好"],
             Reason::Browser => ["The browser is not built yet.", "浏览器还没做好"],
             Reason::Tasks => ["The tasks page is not built yet.", "任务管理器还没做好"],
             Reason::Weather => ["The weather page is not built yet.", "天气还没做好"],
+            Reason::Manual => ["The crash was requested by user.", "用户故意触发了崩溃。"],
         })
     }
 
@@ -131,6 +138,7 @@ impl Reason {
             Reason::Browser => "browser",
             Reason::Tasks => "tasks",
             Reason::Weather => "weather",
+            Reason::Manual => "manual",
         }
     }
 
@@ -145,7 +153,11 @@ impl Reason {
 
 /// Every reason there is, so the words the panel prints and the words Aether
 /// writes stay in one list.
-const ALL: [Reason; 4] = [Reason::Music, Reason::Browser, Reason::Tasks, Reason::Weather];
+///
+/// [`Reason::Manual`] belongs here as much as the four apps do: a word that
+/// is written but never read back would be a reason line the panel silently
+/// drops, and that is exactly the failure this list exists to prevent.
+const ALL: [Reason; 5] = [Reason::Music, Reason::Browser, Reason::Tasks, Reason::Weather, Reason::Manual];
 
 /// What is on the screen right now.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -334,11 +346,13 @@ mod tests {
     }
 
     #[test]
-    fn a_reason_and_its_word_are_the_same_app() {
+    fn a_reason_and_its_word_are_the_same_thing() {
         // Aether writes the word and the panel prints the line, so the two
-        // have to name the same app: a note that reads "music" and a screen
-        // that says the browser is worse than no reason line at all.
-        for reason in [Reason::Music, Reason::Browser, Reason::Tasks] {
+        // have to name the same thing: a note that reads "music" and a screen
+        // that says the browser is worse than no reason line at all. Every
+        // reason is walked, not a sample of them, so a word added to the
+        // enum and forgotten in `ALL` shows up here.
+        for reason in ALL {
             assert_eq!(Reason::from_tag(reason.tag()), Some(reason), "{reason:?}");
             for lang in [Lang::En, Lang::Zh] {
                 assert!(!reason.label(lang).is_empty(), "{reason:?} {lang:?}");
@@ -353,15 +367,16 @@ mod tests {
     }
 
     #[test]
-    fn every_reason_says_what_the_app_is_in_each_language() {
+    fn every_reason_says_its_line_in_each_language() {
         // The words themselves, not just that they exist: these are the lines
-        // a person reads after tapping an icon, and they are said about the
-        // app rather than about the code.
+        // a person reads after tapping an icon, and they are said about what
+        // happened rather than about the code.
         let said = [
             (Reason::Music, ["The player is not built yet.", "音乐还没做好"]),
             (Reason::Browser, ["The browser is not built yet.", "浏览器还没做好"]),
             (Reason::Tasks, ["The tasks page is not built yet.", "任务管理器还没做好"]),
             (Reason::Weather, ["The weather page is not built yet.", "天气还没做好"]),
+            (Reason::Manual, ["The crash was requested by user.", "用户故意触发了崩溃。"]),
         ];
         for (reason, [en, zh]) in said {
             assert_eq!(reason.label(Lang::En), en);
