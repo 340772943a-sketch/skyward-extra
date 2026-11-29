@@ -4120,7 +4120,7 @@ pub fn home_arrange(cx: &Ctx) -> Frame {
     // built yet, so the row takes the press and says nothing.
     let title = if s.home.title.is_empty() { l.pick(HOME_TITLE) } else { s.home.title.as_str() };
     let head = widgets::list(&mut c, t, f, top, &[
-        Row::new(l.pick(texts::arrange::TITLE)).icon(SLATE, Icon::Log).trail(Trail::Value(title)),
+        Row::new(l.pick(texts::arrange::TITLE)).trail(Trail::Value(title)),
     ]);
     out.push(Hit { rect: head.rows[0], action: Action::Idle });
     let mut y = widgets::footnote(&mut c, t, f, head.bottom, l.pick(texts::arrange::HINT));
@@ -4169,7 +4169,9 @@ pub fn home_arrange(cx: &Ctx) -> Frame {
                         "settings" => Trail::None,
                         _ => Trail::Button(l.pick(texts::arrange::REMOVE)),
                     };
-                    Row::new(title).icon(color, icon).trail(trail)
+                    // Every entry here is one to be moved, so each says so
+                    // with the dots at its start.
+                    Row::new(title).icon(color, icon).trail(trail).grip()
                 })
                 .collect(),
         };

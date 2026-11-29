@@ -1736,11 +1736,15 @@ pub struct Row<'a> {
     pub sub: Option<&'a str>,
     pub trail: Trail<'a>,
     pub tint: Option<Rgba>,
+    /// Two columns of three dots at the row's start, the sign that the row
+    /// can be picked up and put down elsewhere. Off unless a page asks for
+    /// it, and where it is on the icon and the words step aside for it.
+    pub grip: bool,
 }
 
 impl<'a> Row<'a> {
     pub fn new(title: &'a str) -> Self {
-        Row { icon: None, fan: None, title, tag: None, sub: None, trail: Trail::Arrow, tint: None }
+        Row { icon: None, fan: None, title, tag: None, sub: None, trail: Trail::Arrow, tint: None, grip: false }
     }
     pub fn icon(mut self, color: Rgba, icon: Icon) -> Self {
         self.icon = Some((color, icon));
@@ -1764,6 +1768,10 @@ impl<'a> Row<'a> {
     }
     pub fn tint(mut self, color: Rgba) -> Self {
         self.tint = Some(color);
+        self
+    }
+    pub fn grip(mut self) -> Self {
+        self.grip = true;
         self
     }
 }
@@ -1830,7 +1838,7 @@ fn layout(c: &Canvas, t: &Theme, f: &Fonts, r: &Row) -> Layout {
         (Some(_), _) => m.dp(FAN_TEXT_X),
         (None, Some(_)) => m.inner + m.icon + m.icon_gap,
         (None, None) => m.inner,
-    };
+    } + grip_room(m, r);
     // What the row's end takes beside its value.
     let end = match r.trail {
         Trail::None => m.inner,
@@ -1906,11 +1914,15 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
     let card_x = m.margin;
     let right = m.w as f32 - m.margin;
     let cy = top + lay.h / 2.0;
+    let shift = grip_room(m, r);
+    if r.grip {
+        grip(c, t, card_x + m.inner, cy, tone.faint);
+    }
     if let Some((color, icon)) = r.icon {
-        icons::tile(c, t, card_x + m.inner, cy - m.icon / 2.0, color, icon);
+        icons::tile(c, t, card_x + m.inner + shift, cy - m.icon / 2.0, color, icon);
     }
     if let Some(level) = r.fan {
-        wlan_fan(c, card_x + m.dp(FAN_CX), cy, m.dp(FAN_R), level, tone.text, tone.faint);
+        wlan_fan(c, card_x + m.dp(FAN_CX) + shift, cy, m.dp(FAN_R), level, tone.text, tone.faint);
     }
     let tx = card_x + lay.text_x;
     let color = r.tint.unwrap_or(tone.text);
@@ -1988,6 +2000,34 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
         }
     }
 }
+
+/// How far a row that can be picked up moves its icon and its words aside
+/// for the dots that say so, and nothing on any other row.
+fn grip_room(m: &crate::theme::Metrics, r: &Row) -> f32 {
+    if r.grip {
+        m.dp(GRIP_SHIFT)
+    } else {
+        0.0
+    }
+}
+
+/// The dots: two columns of three at the row's start, the room a hold is
+/// taken over and dragged from.
+fn grip(c: &mut Canvas, t: &Theme, x: f32, cy: f32, color: Rgba) {
+    let m = &t.m;
+    let (dot, cx) = (m.dp(GRIP_DOT) / 2.0, x + m.dp(GRIP_DOT) / 2.0);
+    for k in -1..=1 {
+        for i in 0..2 {
+            c.fill_circle(cx + m.dp(GRIP_COL) * i as f32, cy + m.dp(GRIP_ROW) * k as f32, dot, color);
+        }
+    }
+}
+
+// The dots' width and pitch in dp, and the room they take from the row.
+const GRIP_DOT: f32 = 2.6;
+const GRIP_COL: f32 = 5.4;
+const GRIP_ROW: f32 = 7.0;
+const GRIP_SHIFT: f32 = 16.0;
 
 // The arrows after the value of a row that opens a list of choices, as the
 // stock rows draw them, in dp: their right end from the card's, how wide
