@@ -19,10 +19,12 @@
 //!   the difference between a crash that was asked for and one that was
 //!   suffered, which is the whole reason the command exists.
 //!
-//! The signal supplies the part a note cannot: a number on the screen. `abrt`
-//! is what a panic of this system leaves, since the build turns every panic
-//! into one; the other two are here to see the other numbers on the same
-//! panel.
+//! The signal supplies the part a note cannot: a number on the screen. The
+//! default, `quit`, is the signal whose name *is* the request — a person
+//! asking the system to stop — so the number and the reason line agree.
+//! `abrt` is what a panic of this system leaves, since the build turns every
+//! panic into one; the other two are here to see the other numbers on the
+//! same panel.
 //!
 //! Nothing in the watcher knows this command exists. It kills a process and
 //! writes two files in the folder the watcher already reads, and everything
@@ -60,7 +62,8 @@ const ASKED: &str = "skyward-crash";
 
 /// The POSIX signal numbers, written out rather than taken from `libc`, which
 /// does not carry every name on every host. The watcher's `verdict` writes the
-/// same three for the same reason, and both are pinned by a test.
+/// same ones for the same reason, and both are pinned by a test.
+const SIGQUIT: libc::c_int = 3;
 const SIGABRT: libc::c_int = 6;
 const SIGKILL: libc::c_int = 9;
 const SIGSEGV: libc::c_int = 11;
@@ -68,6 +71,10 @@ const SIGSEGV: libc::c_int = 11;
 /// The signals a person may ask for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Signal {
+    /// The default, and the one that says what is happening: SIGQUIT is the
+    /// signal a person sends to ask a process to quit. 131 is a number the
+    /// panel prints because 3 is not one of the three `Asked` signals.
+    Quit,
     /// What a panic of this system leaves: `panic = "abort"` turns every
     /// panic into one of these, so this is the number a real crash carries.
     Abrt,
@@ -82,6 +89,7 @@ pub(crate) enum Signal {
 impl Signal {
     pub(crate) fn parse(word: &str) -> Option<Signal> {
         match word {
+            "quit" => Some(Signal::Quit),
             "abrt" => Some(Signal::Abrt),
             "segv" => Some(Signal::Segv),
             "kill" => Some(Signal::Kill),
@@ -91,6 +99,7 @@ impl Signal {
 
     fn number(self) -> libc::c_int {
         match self {
+            Signal::Quit => SIGQUIT,
             Signal::Abrt => SIGABRT,
             Signal::Segv => SIGSEGV,
             Signal::Kill => SIGKILL,
@@ -105,6 +114,7 @@ impl Signal {
 
     fn name(self) -> &'static str {
         match self {
+            Signal::Quit => "quit",
             Signal::Abrt => "abrt",
             Signal::Segv => "segv",
             Signal::Kill => "kill",
@@ -254,7 +264,7 @@ fn age_of(pid: i32) -> Option<u64> {
 #[cfg(target_os = "android")]
 pub(crate) fn run(signal: &str, dry: bool) -> Result<()> {
     let signal = Signal::parse(signal)
-        .ok_or_else(|| anyhow!("unknown signal {signal:?}; use abrt, segv or kill"))?;
+        .ok_or_else(|| anyhow!("unknown signal {signal:?}; use quit, abrt, segv or kill"))?;
     let pid = find()?;
     let doing = doing(pid);
     if dry {
@@ -304,9 +314,11 @@ mod tests {
         // The numbers are what a person reads on the failure screen, and 134
         // is the one the panel shows for a panic nobody asked for. A change
         // here would be a screen that lies about how the system died.
+        assert_eq!(Signal::parse("quit").map(Signal::code), Some(131));
         assert_eq!(Signal::parse("abrt").map(Signal::code), Some(134));
         assert_eq!(Signal::parse("segv").map(Signal::code), Some(139));
         assert_eq!(Signal::parse("kill").map(Signal::code), Some(137));
+        assert_eq!(Signal::parse("quit").map(Signal::name), Some("quit"));
         assert_eq!(Signal::parse("abrt").map(Signal::name), Some("abrt"));
         assert_eq!(Signal::parse("sigterm"), None);
         assert_eq!(Signal::parse(""), None);

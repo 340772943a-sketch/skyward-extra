@@ -97,11 +97,12 @@ enum Cmd {
     /// stop was asked for rather than suffered.
     #[cfg(target_os = "android")]
     Crash {
-        /// Which signal to die of: `abrt` (134, what a panic of this system
+        /// Which signal to die of: `quit` (131, the default — the signal whose
+        /// name is the request), `abrt` (134, what a panic of this system
         /// leaves), `segv` (139, what a bad pointer leaves), or `kill` (137,
         /// which the watcher's own stop leaves too, so the two read the same
         /// on the panel).
-        #[arg(default_value = "abrt")]
+        #[arg(default_value = "quit")]
         signal: String,
         /// Say which process would be stopped and what it is doing, and stop
         /// nothing.
