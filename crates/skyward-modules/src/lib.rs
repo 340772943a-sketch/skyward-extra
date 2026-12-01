@@ -206,14 +206,91 @@ fn finit_module(_file: &fs::File, _params: &str) -> std::io::Result<()> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "modules are loaded only on the phone"))
 }
 
+/// Hand an in-memory module image to the kernel with `SYS_init_module`.
+/// Used when SELinux denies `module_load` on `system_dlkm_file` for
+/// `finit_module`, matching how Android's `toybox insmod` falls back.
+#[cfg(target_os = "android")]
+fn init_module(bytes: &[u8], params: &str) -> std::io::Result<()> {
+    let params = std::ffi::CString::new(params).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    let rc = unsafe {
+        libc::syscall(
+            libc::SYS_init_module,
+            bytes.as_ptr(),
+            bytes.len() as libc::c_ulong,
+            params.as_ptr(),
+        )
+    };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "android"))]
+fn init_module(_bytes: &[u8], _params: &str) -> std::io::Result<()> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "modules are loaded only on the phone"))
+}
+
+/// Load an opened `.ko` file into the kernel, falling back when SELinux
+/// denies `finit_module` on labels such as `system_dlkm_file`: first via
+/// `init_module` from userspace memory, and if that is also denied or the
+/// module requires file-based loading, via a temporary copy on `rootfs`
+/// (`/skyward/run`).
+pub(crate) fn load_file(file: &fs::File, params: &str) -> std::io::Result<()> {
+    load_file_with(
+        file,
+        Path::new("/skyward/run"),
+        |f| finit_module(f, params),
+        |bytes| init_module(bytes, params),
+    )
+}
+
+fn load_file_with(
+    file: &fs::File,
+    stage_dir: &Path,
+    mut try_finit: impl FnMut(&fs::File) -> std::io::Result<()>,
+    mut try_init: impl FnMut(&[u8]) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let first_err = match try_finit(file) {
+        Ok(()) => return Ok(()),
+        Err(e) if e.raw_os_error() == Some(libc::EACCES) => e,
+        Err(e) => return Err(e),
+    };
+
+    let mut bytes = Vec::new();
+    let mut reader = file;
+    reader.seek(SeekFrom::Start(0))?;
+    reader.read_to_end(&mut bytes)?;
+
+    let init_err = match try_init(&bytes) {
+        Ok(()) => return Ok(()),
+        Err(e) if matches!(e.raw_os_error(), Some(libc::EACCES | libc::ENOEXEC)) => e,
+        Err(e) => return Err(e),
+    };
+
+    if fs::create_dir_all(stage_dir).is_err() {
+        return Err(first_err);
+    }
+    let staged = stage_dir.join(format!(".skyward-mod-{}.ko", std::process::id()));
+    if fs::write(&staged, &bytes).is_err() {
+        let _ = fs::remove_file(&staged);
+        return Err(init_err);
+    }
+    let res = fs::File::open(&staged).and_then(|f| try_finit(&f));
+    let _ = fs::remove_file(&staged);
+    res
+}
+
 pub fn insmod(path: impl AsRef<Path>, params: &str) -> Result<()> {
     let path = path.as_ref();
     let f = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
-    match finit_module(&f, params) {
+    match load_file(&f, params) {
         Ok(()) => Ok(()),
         // Already loaded is success for our purposes.
         Err(e) if e.raw_os_error() == Some(libc::EEXIST) => Ok(()),
-        Err(e) => Err(e).with_context(|| format!("finit_module {}", path.display())),
+        Err(e) => Err(e).with_context(|| format!("load_module {}", path.display())),
     }
 }
 
@@ -256,5 +333,61 @@ mod tests {
         assert!(find_file(&ver_dir, "rfkill.ko").is_some());
         let g = parse_dep(&ver_dir).unwrap();
         assert_eq!(g.resolve_path("rfkill.ko").unwrap(), rfkill_dir.join("rfkill.ko"));
+    }
+
+    #[test]
+    fn falls_back_from_selinux_denied_finit_to_init_module_and_rootfs_staging() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ko = tmp.path().join("rfkill.ko");
+        let stage = tmp.path().join("run");
+        fs::write(&ko, b"\x7fELF-fake-rfkill").unwrap();
+
+        // 1. finit_module denied by SELinux (EACCES) -> init_module succeeds in memory.
+        let file = fs::File::open(&ko).unwrap();
+        let mut seen_bytes = Vec::new();
+        load_file_with(
+            &file,
+            &stage,
+            |_| Err(std::io::Error::from_raw_os_error(libc::EACCES)),
+            |bytes| {
+                seen_bytes.extend_from_slice(bytes);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(seen_bytes, b"\x7fELF-fake-rfkill");
+        assert!(!stage.exists(), "in-memory init_module needs no staged file");
+
+        // 2. Both direct finit_module and init_module denied -> staged on rootfs succeeds and cleans up.
+        let file = fs::File::open(&ko).unwrap();
+        let mut finit_calls = 0usize;
+        load_file_with(
+            &file,
+            &stage,
+            |f| {
+                finit_calls += 1;
+                if finit_calls == 1 {
+                    Err(std::io::Error::from_raw_os_error(libc::EACCES))
+                } else {
+                    assert_eq!(f.metadata().unwrap().len(), b"\x7fELF-fake-rfkill".len() as u64);
+                    Ok(())
+                }
+            },
+            |_| Err(std::io::Error::from_raw_os_error(libc::EACCES)),
+        )
+        .unwrap();
+        assert_eq!(finit_calls, 2);
+        assert_eq!(fs::read_dir(&stage).unwrap().count(), 0, "staged module copy is unlinked");
+
+        // 3. EEXIST from init_module is preserved for callers.
+        let file = fs::File::open(&ko).unwrap();
+        let err = load_file_with(
+            &file,
+            &stage,
+            |_| Err(std::io::Error::from_raw_os_error(libc::EACCES)),
+            |_| Err(std::io::Error::from_raw_os_error(libc::EEXIST)),
+        )
+        .unwrap_err();
+        assert_eq!(err.raw_os_error(), Some(libc::EEXIST));
     }
 }

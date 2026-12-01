@@ -360,7 +360,7 @@ impl Modprobe {
         let file = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path).with_context(|| format!("open {path}"))?;
         #[cfg(windows)]
         let file = OpenOptions::new().read(true).open(path).with_context(|| format!("open {path}"))?;
-        match crate::finit_module(&file, &options) {
+        match crate::load_file(&file, &options) {
             Ok(()) => self.count += 1,
             Err(e) if e.raw_os_error() == Some(libc::EEXIST) => {}
             Err(e) => return Err(e).with_context(|| format!("load {path} with {options:?}")),
