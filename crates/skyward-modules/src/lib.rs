@@ -8,28 +8,82 @@ pub mod modprobe;
 /// Where a module source's files are in the recovery: the vendor_boot
 /// ramdisk's modules under /lib/modules, the vendor_dlkm and vendor
 /// partitions where they are mounted, and the kernel's own modules in
-/// system_dlkm, which it also keeps in one folder.
+/// system_dlkm, which newer kernels flatten into one folder and 6.1 GKI
+/// kernels keep under the kernel release's folder in lib/modules.
 pub fn source_dir(source: &str) -> Result<PathBuf> {
-    Ok(PathBuf::from(match source {
-        "vendor_boot" => "/lib/modules",
-        "vendor_dlkm" => "/vendor_dlkm/lib/modules",
-        "vendor" => "/vendor/lib/modules",
-        "system_dlkm" => "/system_dlkm/flatten/lib/modules",
+    Ok(match source {
+        "vendor_boot" => PathBuf::from("/lib/modules"),
+        "vendor_dlkm" => PathBuf::from("/vendor_dlkm/lib/modules"),
+        "vendor" => PathBuf::from("/vendor/lib/modules"),
+        "system_dlkm" => system_dlkm_dir(
+            &[Path::new("/system_dlkm"), Path::new("/mnt/system_dlkm")],
+            fs::read_to_string("/proc/sys/kernel/osrelease").ok().as_deref().map(str::trim),
+            kernel_page_size(),
+        ),
         _ => bail!("unknown module source {source:?}"),
-    }))
+    })
+}
+
+fn kernel_page_size() -> u64 {
+    #[cfg(unix)]
+    {
+        u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(4096)
+    }
+    #[cfg(not(unix))]
+    {
+        4096
+    }
+}
+
+/// Locate the module folder inside `system_dlkm`, whether flattened under
+/// `flatten/lib/modules` or kept under `lib/modules/<release>`.
+fn system_dlkm_dir(roots: &[&Path], release: Option<&str>, page_size: u64) -> PathBuf {
+    for root in roots {
+        let flat = root.join("flatten/lib/modules");
+        if flat.is_dir() {
+            return flat;
+        }
+        let modules = root.join("lib/modules");
+        if !modules.is_dir() {
+            continue;
+        }
+        if modules.join("modules.dep").is_file() {
+            return modules;
+        }
+        let mut names: Vec<String> = fs::read_dir(&modules)
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        if let Some(rel) = release
+            && let Ok(matched) = modprobe::version_dirs(&names, rel, page_size)
+            && let Some(dir) = matched.into_iter().map(|n| modules.join(n)).find(|d| d.join("modules.dep").is_file())
+        {
+            return dir;
+        }
+        names.sort();
+        if let Some(dir) = names.into_iter().map(|n| modules.join(n)).find(|d| d.join("modules.dep").is_file()) {
+            return dir;
+        }
+    }
+    PathBuf::from("/system_dlkm/flatten/lib/modules")
 }
 
 /// Load `names` (module names without `.ko`) with their dependencies. Each
-/// comes from the first of `dirs` that holds it, and its dependencies from
-/// that directory's modules.dep; a module the kernel already has counts as
-/// loaded. Returns the files loaded, dependencies first.
+/// comes from the first of `dirs` that holds it, directly or in a nested
+/// kernel subtree, and its dependencies from that directory's modules.dep;
+/// a module the kernel already has counts as loaded. Returns the files
+/// loaded, dependencies first.
 pub fn load(dirs: &[PathBuf], names: &[String]) -> Result<Vec<PathBuf>> {
     let mut loaded = Vec::new();
     for name in names {
         let file = format!("{name}.ko");
         let dir = dirs
             .iter()
-            .find(|d| d.join(&file).is_file())
+            .find(|d| d.join(&file).is_file() || find_file(d, &file).is_some())
             .ok_or_else(|| anyhow!("{file} is in none of {dirs:?}"))?;
         let graph = parse_dep(dir)?;
         for m in graph.load_order(std::slice::from_ref(&file)) {
@@ -181,5 +235,26 @@ mod tests {
     #[test]
     fn strips_paths_to_basenames() {
         assert_eq!(basename("kernel/drivers/foo/bar.ko"), "bar.ko");
+    }
+
+    #[test]
+    fn finds_system_dlkm_whether_flattened_or_versioned_with_nested_modules() {
+        let tmp = tempfile::tempdir().unwrap();
+        let flat_root = tmp.path().join("flat");
+        let flat_dir = flat_root.join("flatten/lib/modules");
+        fs::create_dir_all(&flat_dir).unwrap();
+        assert_eq!(system_dlkm_dir(&[&flat_root], Some("6.12.0-android16"), 4096), flat_dir);
+
+        let ver_root = tmp.path().join("ver");
+        let rel = "6.1.75-android14-11-gki";
+        let ver_dir = ver_root.join("lib/modules").join(rel);
+        let rfkill_dir = ver_dir.join("kernel/net/rfkill");
+        fs::create_dir_all(&rfkill_dir).unwrap();
+        fs::write(ver_dir.join("modules.dep"), "kernel/net/rfkill/rfkill.ko:\n").unwrap();
+        fs::write(rfkill_dir.join("rfkill.ko"), b"").unwrap();
+        assert_eq!(system_dlkm_dir(&[&ver_root], Some(rel), 4096), ver_dir);
+        assert!(find_file(&ver_dir, "rfkill.ko").is_some());
+        let g = parse_dep(&ver_dir).unwrap();
+        assert_eq!(g.resolve_path("rfkill.ko").unwrap(), rfkill_dir.join("rfkill.ko"));
     }
 }

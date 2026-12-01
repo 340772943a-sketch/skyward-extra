@@ -407,7 +407,7 @@ fn major_minor(name: &str) -> Option<(u32, u32)> {
 /// /lib/modules itself: the one named for the running kernel's release
 /// alone, or else, sorted, those for its major and minor version whose
 /// page size, where they name one, is the kernel's.
-fn version_dirs(names: &[String], release: &str, page_size: u64) -> Result<Vec<String>> {
+pub(crate) fn version_dirs(names: &[String], release: &str, page_size: u64) -> Result<Vec<String>> {
     let suffix = page_suffix(page_size);
     let own = format!("{release}{suffix}");
     let version = major_minor(release).with_context(|| format!("the kernel's release {release:?} has no version"))?;
